@@ -9,17 +9,18 @@ namespace Realm.Maps;
 
 public static class UnitIds
 {
+	public const string Chad = "unit/chad";
 	public const string Kevin = "unit/kevin";
 	public const string ChariotRacer = "unit/chariot_racer";
 	public const string Aguja = "unit/aguja";
 	public const string Mastodonte = "unit/mastodonte";
 	public const string RaceCoin = "unit/race_coin";
+	public const string ClockTower = "building/clock_tower";
+	public const string TimberFramedHouse = "building/timber_framed_house";
 }
 
 public static class BuildingIds
 {
-	public const string ClockTower = "building/clock_tower";
-	public const string TimberFramedHouse = "building/timber_framed_house";
 }
 
 public static class ResourceIds
@@ -32,6 +33,17 @@ public static class PropIds
 {
 	public const string CrystalCluster29 = "prop/crystal_cluster_29";
 	public const string SpikedWoodenStake = "prop/spiked_wooden_stake";
+	public const string FestivalGate = "prop/festival_gate";
+	public const string FairLantern = "prop/fair_lantern";
+	public const string MerchantHouse = "prop/merchant_house";
+	public const string RootwoodTree = "prop/rootwood_tree";
+	public const string MoonSpire = "prop/moon_spire";
+	public const string BellTower = "prop/bell_tower";
+	public const string LanternMarketStall = "prop/lantern_market_stall";
+	public const string FairGarland = "prop/fair_garland";
+	public const string ElderrootMushrooms = "prop/elderroot_mushrooms";
+	public const string MoonriftAstrolabe = "prop/moonrift_astrolabe";
+	public const string RidgeMill = "prop/ridge_mill";
 }
 
 public static class AbilityIds

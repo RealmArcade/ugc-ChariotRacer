@@ -109,6 +109,7 @@ public class MapScript : IWasmModule
     private readonly List<Vector2> normals = new();
     private readonly List<Gate> gates = new();
     private readonly List<float> waypoints = new();
+    private readonly List<float> waypointHeights = new();
     private readonly List<float> jumpLips = new();
     private readonly List<(float Start, int Side)> cliffEdges = new();
     private readonly record struct Mine(Vector3 Position, int Owner, float Expires, int Sign);
@@ -190,6 +191,7 @@ public class MapScript : IWasmModule
                 if (j == 0)
                 {
                     waypoints.Add(distance);
+                    waypointHeights.Add(game.GetTerrainHeight(p.X, p.Y));
                     if (game.TryGetCoordinate($"jump_{i+1:00}", out _)) jumpLips.Add(distance + 14);
                     if (game.TryGetCoordinate($"right_cliff_{i+1:00}", out _)) cliffEdges.Add((distance, 1));
                     if (game.TryGetCoordinate($"left_cliff_{i+1:00}", out _)) cliffEdges.Add((distance, -1));
@@ -212,6 +214,20 @@ public class MapScript : IWasmModule
     }
 
     private static int HazardLane(Gate g) => g.Lane == 1 ? -1 : g.Lane + 1;
+
+    private float GradeSpeedFactor(float distance)
+    {
+        float s = distance % Length;
+        if (s < 0) s += Length;
+        int from = waypoints.BinarySearch(s);
+        if (from < 0) from = ~from - 1;
+        int to = (from + 1) % waypoints.Count;
+        float span = (to == 0 ? Length : waypoints[to]) - waypoints[from];
+        float t = (s - waypoints[from]) / span;
+        // The terrain eases into each summit and valley along the racing line.
+        float grade = (waypointHeights[to] - waypointHeights[from]) / span * (6 * t * (1 - t));
+        return Math.Clamp(1 - 0.52f * grade, 0.82f, 1.18f);
+    }
 
     private Vector2 Sample(float distance, float offset, out Vector2 forward)
     {
@@ -924,6 +940,7 @@ public class MapScript : IWasmModule
         float dirt = Math.Clamp((Math.Abs(r.Offset) - RoadEdge) / 0.8f, 0, 1);
         bool boosting = r.Boost > 0;
         float targetSpeed = r.Drag > 0 ? 3.8f : boosting ? BoostSpeed : drafting ? CruiseSpeed + 0.65f : CruiseSpeed;
+        if (r.Drag <= 0) targetSpeed *= GradeSpeedFactor(r.Distance);
         if (r.LeftHeld && r.RightHeld) targetSpeed = Math.Min(4.5f, targetSpeed);
         if (r.ShieldUntil <= clock) targetSpeed *= 1 - (r.Installed == Suspension ? 0.40f : 0.48f) * dirt;
         // Tyres scrubbing sideways bleed speed. A straight exit preserves momentum.
