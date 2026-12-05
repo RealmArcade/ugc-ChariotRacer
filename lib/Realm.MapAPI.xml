@@ -799,6 +799,29 @@
             Defines the safe, public API exposed to map scripts to interact with the game engine.
             </summary>
             <summary>
+                The key-binding surface a map may drive: which physical key casts which ability on which unit, so a mode whose
+                control scheme is a key held down - steering a vehicle, holding a throttle, charging a shot - is something the map
+                states for itself instead of something the engine assumes about the map it is running.
+            </summary>
+            <remarks>
+                <para>
+                    Every member is opt-in: a map that binds no key leaves the player's keyboard exactly as it was, and the engine
+                    itself never binds a key. A binding belongs to one player's screen, so the seat racing a vehicle keeps its own
+                    controls while the seats watching are unaffected.
+                </para>
+                <para>
+                    A binding is a pair of abilities rather than one: pressing the key casts the first and letting it go casts the
+                    second, which is what a control that acts for as long as it is held needs. Either id may be empty, and an empty
+                    id casts nothing for that half of the press.
+                </para>
+                <para>
+                    A binding casts on the unit the map names, through the same cast an ability card uses, so what the ability
+                    costs, how long it takes to come back and what it does are all settled by the authority as they always are. A
+                    binding lasts until <see cref="M:Realm.MapAPI.IGameAPI.ClearPlayerKeyBindings(System.Int32)" /> is called or the same key is bound again for that
+                    player, so a map that binds a control for a race clears it before the seat plays anything else.
+                </para>
+            </remarks>
+            <summary>
             Defines the safe, public API exposed to map scripts to interact with the game engine.
             </summary>
             <summary>
@@ -877,14 +900,16 @@
         </member>
         <member name="M:Realm.MapAPI.IGameAPI.RegisterCustomBotDecision(System.Int32,System.String,System.String,System.Single[],System.Numerics.Vector3,System.String)">
             <summary>
-            Registers a map-defined custom candidate action for evaluation by the bot utility decision loop.
+            Registers a map-defined custom candidate action for evaluation by the bot utility decision loop. While a seat
+            holds at least one registered candidate the bot scores only those, because they carry their own feature vector
+            and its own weights; the genre scan resumes once the map clears them.
             </summary>
             <param name="playerIndex">The zero-based player slot index.</param>
-            <param name="actionId">The unique action identifier.</param>
+            <param name="actionId">The unique action identifier, reported back to <see cref="E:Realm.MapAPI.IGameAPI.OnBotCustomActionExecuted"/> when the candidate executes.</param>
             <param name="intent">The action intent category (e.g., "Build", "Cast", "Transact", "Interact").</param>
             <param name="featureVector">The normalized feature vector scored against the AI weights.</param>
             <param name="position">The target world coordinate for the action.</param>
-            <param name="payload">Optional metadata or argument string passed when the action executes.</param>
+            <param name="payload">The identifier a decision policy pins this candidate by, so a tool can force the candidate named <c>unit/tidecaller</c> with <c>fixed-once:unit/tidecaller</c>. It is reported back to <see cref="E:Realm.MapAPI.IGameAPI.OnBotCustomActionExecuted"/> beside the action id.</param>
         </member>
         <member name="M:Realm.MapAPI.IGameAPI.ClearCustomBotDecisions(System.Int32)">
             <summary>
@@ -2006,6 +2031,35 @@
             Triggered when a ground loot item is collected by a unit. Passes the collected loot item and the collecting unit.
             </summary>
         </member>
+        <member name="M:Realm.MapAPI.IGameAPI.BindPlayerKeyToAbility(System.Int32,Realm.Ecs.UnitId,System.String,System.String,System.String)">
+            <summary>
+                Binds one key, on one player's screen, to a pair of abilities cast on a unit.
+            </summary>
+            <param name="playerIndex">Zero-based player slot index whose screen reads the key.</param>
+            <param name="unit">The unit both abilities are cast on.</param>
+            <param name="key">
+                The key by the name printed on it: a single letter or digit, or a name such as Space, Left, Right, Up, Down,
+                Shift, Tab, Enter, Escape, or F1 to F12. A name the screen does not recognise is refused and logged, so a
+                binding is never silently placed on a key the player did not expect.
+            </param>
+            <param name="pressAbilityId">The ability cast while the key goes down, or an empty string to cast nothing.</param>
+            <param name="releaseAbilityId">The ability cast when the key comes back up, or an empty string to cast nothing.</param>
+            <remarks>
+                Binding a key that is already bound replaces that binding, which is how a map moves a control from one ability
+                to another without clearing the whole set. The key is read as a plain press: a combination that starts with
+                Ctrl or Alt belongs to the player's own commands and is left alone.
+            </remarks>
+        </member>
+        <member name="M:Realm.MapAPI.IGameAPI.ClearPlayerKeyBindings(System.Int32)">
+            <summary>
+                Clears every key this map bound for one player's screen.
+            </summary>
+            <param name="playerIndex">Zero-based player slot index whose bindings are cleared.</param>
+            <remarks>
+                Clearing is the map giving the keyboard back: the keys it bound return to whatever the player's own commands do
+                with them. A map that binds keys for a section of play is expected to clear them when that section ends.
+            </remarks>
+        </member>
         <member name="M:Realm.MapAPI.IGameAPI.AddItemToUnit(Realm.Ecs.UnitId,System.String)">
             <summary>
             Adds an item archetype to the specified unit's inventory. An item granted this way is bound to the unit that
@@ -2087,25 +2141,6 @@
             <param name="unit">The unit identifier.</param>
             <param name="buffId">The buff identifier.</param>
             <returns>True if active; otherwise, false.</returns>
-        </member>
-        <member name="M:Realm.MapAPI.IGameAPI.SetLeaderboardVisible(System.String,System.Boolean)">
-            <summary>
-            Declares the default leaderboard board used by maps that publish a single table.
-            </summary>
-            <param name="title">The header title of the leaderboard.</param>
-            <param name="visible">True to display the leaderboard, false to hide it.</param>
-        </member>
-        <member name="M:Realm.MapAPI.IGameAPI.SetLeaderboardValue(System.String,System.String)">
-            <summary>
-            Sets or updates a value on the leaderboard.
-            </summary>
-            <param name="label">The row label (e.g. player name or score metric).</param>
-            <param name="value">The value to display.</param>
-        </member>
-        <member name="M:Realm.MapAPI.IGameAPI.ClearLeaderboard">
-            <summary>
-            Clears every leaderboard board and its rows.
-            </summary>
         </member>
         <member name="M:Realm.MapAPI.IGameAPI.SetLeaderboardBoard(System.String,System.String,System.Boolean)">
             <summary>
@@ -2193,15 +2228,6 @@
             </remarks>
             <param name="title">Short heading shown in the menu's ordering selector, such as "Drafting".</param>
             <param name="body">The page text shown under the selector. BBCode is allowed, so a page can bold a term or list its rules.</param>
-        </member>
-        <member name="M:Realm.MapAPI.IGameAPI.AddLeaderboardRow(System.String,System.String,System.Nullable{System.Numerics.Vector3})">
-            <summary>
-            Appends a new row to the default leaderboard board with the given label and value.
-            Must call <see cref="M:Realm.MapAPI.IGameAPI.SetLeaderboardVisible(System.String,System.Boolean)"/> first to make the panel visible.
-            </summary>
-            <param name="label">Row label text.</param>
-            <param name="value">Row value text.</param>
-            <param name="color">Optional RGB tint for the label text.</param>
         </member>
         <member name="M:Realm.MapAPI.IGameAPI.SpawnLootItem(System.String,System.Numerics.Vector2,System.Int32,System.Single)">
             <summary>
@@ -2814,6 +2840,16 @@
             </summary>
             <param name="unitTypeId">The unit or building type identifier.</param>
             <returns>A read-only list of ability identifiers configured for the unit type (never null).</returns>
+        </member>
+        <member name="M:Realm.MapAPI.IGameAPI.GetUnitTypeStat(System.String,System.String)">
+            <summary>
+            Retrieves one declared template statistic of a unit or building type, exactly as the map's unit definitions
+            write it and before any per-unit upgrade, item or buff modifies it. A map uses it to value a type without
+            spawning one, for example to let a bot compare two heroes it is choosing between.
+            </summary>
+            <param name="unitTypeId">The unit or building type identifier.</param>
+            <param name="statName">The declared statistic name: for example <c>MaxHp</c>, <c>Armor</c>, <c>Attack</c>, <c>AttackCooldown</c>, <c>MovementSpeed</c>, <c>Range</c>, <c>MaxMana</c>, <c>ManaRegen</c> or one of the attribute names such as <c>Strength</c>.</param>
+            <returns>The declared value, or zero when the type or the statistic name is unknown.</returns>
         </member>
         <member name="M:Realm.MapAPI.IGameAPI.GetUnitName(System.String)">
             <summary>

@@ -115,7 +115,7 @@ public class MapScript : IWasmModule
     private readonly record struct Mine(Vector3 Position, int Owner, float Expires, int Sign);
     private readonly List<Mine> mines = new();
     private readonly List<Pickup> pickups = new();
-    private readonly string[] boardRows = new string[8];
+    private const string BoardId = "race";
     private IGameAPI game = null!;
     private float Length => lengths[^1];
     private float clock, nextBoard;
@@ -309,9 +309,6 @@ public class MapScript : IWasmModule
     {
         var director = Director();
         if (director == null) { OpenRace(); return; }
-        game.SetLeaderboardVisible("Garage", true);
-        game.SetLeaderboardValue("Laps [Z]", $"{Laps}   ·   1 / 2 / 3 / 5");
-        game.SetLeaderboardValue("Start [C]", director.Name);
         foreach (var r in racers)
         {
             if (!r.Withdrawn && !r.Computer)
@@ -319,18 +316,35 @@ public class MapScript : IWasmModule
                 SetGarageControls(r, true, r == director);
                 BindDriver(r);
             }
-            ShowGarageLoadout(r);
         }
+        PublishGarageBoard(director);
     }
 
-    private void ShowGarageLoadout(Racer r) =>
-        game.SetLeaderboardValue($"P{r.Seat} · {r.Name} [X]", r.Withdrawn ? "Retired" :
-            $"{r.Profile.Name} · {r.Installed.Name}   STR {r.Profile.Strength}  AGI {r.Profile.Agility}  ARM {r.Profile.Armor}");
+    /// <summary>
+    /// The garage panel: the director's settings above every racer's car and fitted parts. A board row can only be
+    /// appended, so the whole panel is rebuilt on each change instead of restating one racer's line.
+    /// </summary>
+    private void PublishGarageBoard(Racer director)
+    {
+        game.SetLeaderboardBoard(BoardId, "Garage", true);
+        game.ClearLeaderboardBoard(BoardId);
+        AddRow("Laps [Z]", $"{Laps}   ·   1 / 2 / 3 / 5");
+        AddRow("Start [C]", director.Name);
+        foreach (var r in racers)
+            AddRow($"P{r.Seat} · {r.Name} [X]", GarageLoadout(r));
+    }
+
+    private static string GarageLoadout(Racer r) =>
+        r.Withdrawn ? "Retired" :
+            $"{r.Profile.Name} · {r.Installed.Name}   STR {r.Profile.Strength}  AGI {r.Profile.Agility}  ARM {r.Profile.Armor}";
+
+    private void AddRow(string label, string value) =>
+        game.AddLeaderboardBoardRow(BoardId, -1, string.Empty, label, value);
 
     private void FitPart(Racer r, Part selected)
     {
         r.Installed = r.Installed == selected ? Stock : selected;
-        ShowGarageLoadout(r);
+        if (Director() is { } director) PublishGarageBoard(director);
     }
 
     private void GarageAction(Racer r, string ability)
@@ -354,12 +368,12 @@ public class MapScript : IWasmModule
             SetGarageControls(r, true, r == Director());
             game.DestroyUnit(previous, false, false);
             BindDriver(r);
-            ShowGarageLoadout(r);
+            if (Director() is { } carDirector) PublishGarageBoard(carDirector);
         }
         else if (r == Director() && ability == PickLaps)
         {
             lapOption = (lapOption + 1) % LapOptions.Length;
-            game.SetLeaderboardValue("Laps [Z]", $"{Laps}   ·   1 / 2 / 3 / 5");
+            PublishGarageBoard(r);
         }
         else if (r == Director() && ability == StartRace) OpenRace();
     }
@@ -368,7 +382,6 @@ public class MapScript : IWasmModule
     {
         garage = false;
         clock = -5;
-        game.ClearLeaderboard();
         foreach (var r in racers)
         {
             if (r.Withdrawn) continue;
@@ -376,7 +389,6 @@ public class MapScript : IWasmModule
             SetGarageControls(r, false, false);
             if (!r.Computer) BindDriver(r);
         }
-        game.SetLeaderboardVisible("Ember Circuit", true);
         PublishBoard();
     }
 
@@ -1169,6 +1181,9 @@ public class MapScript : IWasmModule
             if (result == 0) result = b.Distance.CompareTo(a.Distance);
             return result == 0 ? a.Seat.CompareTo(b.Seat) : result;
         });
+        // A board row can only be appended, so the standings are rebuilt as the whole board on each publish.
+        game.SetLeaderboardBoard(BoardId, "Ember Circuit", true);
+        game.ClearLeaderboardBoard(BoardId);
         for (int i = 0; i < racers.Count; i++)
         {
             var r = racers[i];
@@ -1179,10 +1194,7 @@ public class MapScript : IWasmModule
             if (r.StoredPower != Power.None) status += "   [E] " + game.Translate(PowerName(r.StoredPower), r.Seat) +
                 (r.StoredPower == Power.Mine ? " ×" + r.Charges : "") +
                 (r.Target == null ? "" : " → " + r.Target.Name);
-            string row = $"{r.Name}   {status}";
-            if (boardRows[i] == row) continue;
-            boardRows[i] = row;
-            game.SetLeaderboardValue($"#{i+1}", row);
+            AddRow($"#{i+1}", $"{r.Name}   {status}");
         }
     }
 }
