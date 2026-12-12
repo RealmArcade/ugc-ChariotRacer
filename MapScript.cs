@@ -147,6 +147,7 @@ public class MapScript : IWasmModule
             var racer = racers.Find(r => r.Seat == seat);
             if (racer == null || racer.Withdrawn || float.IsFinite(racer.Finish)) return;
             racer.Withdrawn = true;
+            ReleaseDriver(racer);
             game.DestroyUnit(racer.Unit, false, false);
             if (garage) RefreshGarage();
         };
@@ -397,6 +398,15 @@ public class MapScript : IWasmModule
         game.GetPlayer(r.Seat).SelectUnit(r.Unit);
         game.SetPlayerCameraFollowUnit(r.Seat, r.Unit, garage ? 5 : 10, garage ? 2.4f : 4.6f,
             garage ? -18 : -26, garage ? 130 : 0, true, 7, true);
+        game.BindPlayerKeyToAbility(r.Seat, r.Unit, "A", AbilityIds.SteerLeft, AbilityIds.SteerLeftStop);
+        game.BindPlayerKeyToAbility(r.Seat, r.Unit, "D", AbilityIds.SteerRight, AbilityIds.SteerRightStop);
+    }
+
+    /// <summary>Gives back the keys this seat's driver holds, so a retired seat stops steering anyone.</summary>
+    private void ReleaseDriver(Racer r)
+    {
+        if (r.Computer) return;
+        game.ClearPlayerKeyBindings(r.Seat);
     }
 
     private void Place(Racer r)
