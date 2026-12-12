@@ -7,7 +7,7 @@ using Realm.Ecs;
 using Realm.Ecs.Components.Core;
 using Realm.MapAPI;
 
-public class MapScript : IWasmModule
+public partial class MapScript : IWasmModule
 {
     private static readonly int[] LapOptions = { 1, 2, 3, 5 };
     private int lapOption = 2;
@@ -23,6 +23,9 @@ public class MapScript : IWasmModule
     private const float LaneWidth = 5f;
     private const float RoadEdge = 1.5f * LaneWidth;
     private const float ShoulderEdge = RoadEdge + 3.75f;
+    private const float PickupRadius = 2f;
+    private const float PickupRadiusSq = PickupRadius * PickupRadius;
+    private const float CrystalPickupCooldown = 0.75f;
     private const int SamplesPerBend = 12;
     private const float CruiseSpeed = 20.5f;
     private const float BoostSpeed = 32.5f;
@@ -91,8 +94,9 @@ public class MapScript : IWasmModule
         public bool GarageInputReceived;
         public Power StoredPower;
         public int Charges;
-        public float FrozenUntil, NextBotMine;
+        public float FrozenUntil, NextBotMine, NextCrystalAt, NextPowerHint;
         public Vector3 WorldPosition;
+        public Vector3 PreviousWorldPosition;
         public float GripUntil, ShieldUntil, JamUntil;
         public Racer? Target;
         public float Checkpoint, JumpLip, FlightTime, FlightHeight, TakeoffHeight, AirForward, AirSide;
@@ -120,13 +124,13 @@ public class MapScript : IWasmModule
     private float Length => lengths[^1];
     private float clock, nextBoard;
     private int countdownDigit, startSign;
-    private float nextPickupCheck;
     private bool ended;
     private float podiumUntil;
 
     public void Initialize(IGameAPI api)
     {
         game = api;
+        RegisterInstructions(game);
         game.DisableShroud();
         game.SetDayNightCycleEnabled(false);
         game.SetTimeOfDay(15);
@@ -143,7 +147,8 @@ public class MapScript : IWasmModule
                 AddRacer(seat, IsComputer(seat));
 
         game.OnSpellCast += OnAbility;
-        game.OnPlayerLeft += seat => {
+        game.OnPlayerLeft += seat =>
+        {
             var racer = racers.Find(r => r.Seat == seat);
             if (racer == null || racer.Withdrawn || float.IsFinite(racer.Finish)) return;
             racer.Withdrawn = true;
@@ -180,7 +185,7 @@ public class MapScript : IWasmModule
             for (int j = 0; j < SamplesPerBend; j++)
             {
                 float t = (float)j / SamplesPerBend;
-                Vector2 p = 0.5f * (2*b + (c-a)*t + (2*a-5*b+4*c-d)*t*t + (3*b-a-3*c+d)*t*t*t);
+                Vector2 p = 0.5f * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
                 if (road.Count > 0)
                 {
                     float step = Vector2.Distance(road[^1], p);
@@ -193,9 +198,9 @@ public class MapScript : IWasmModule
                 {
                     waypoints.Add(distance);
                     waypointHeights.Add(game.GetTerrainHeight(p.X, p.Y));
-                    if (game.TryGetCoordinate($"jump_{i+1:00}", out _)) jumpLips.Add(distance + 14);
-                    if (game.TryGetCoordinate($"right_cliff_{i+1:00}", out _)) cliffEdges.Add((distance, 1));
-                    if (game.TryGetCoordinate($"left_cliff_{i+1:00}", out _)) cliffEdges.Add((distance, -1));
+                    if (game.TryGetCoordinate($"jump_{i + 1:00}", out _)) jumpLips.Add(distance + 14);
+                    if (game.TryGetCoordinate($"right_cliff_{i + 1:00}", out _)) cliffEdges.Add((distance, 1));
+                    if (game.TryGetCoordinate($"left_cliff_{i + 1:00}", out _)) cliffEdges.Add((distance, -1));
                 }
                 if (j == 0 && i % 3 == 2)
                     gates.Add(new(distance, (i / 3 + 2) % 3 - 1));
@@ -253,9 +258,14 @@ public class MapScript : IWasmModule
         Vector2 origin = Sample(0, 0, out var forward);
         Vector2 delta = new Vector2(anchor.X, anchor.Z) - origin;
         float offset = Vector2.Dot(delta, new(-forward.Y, forward.X));
-        var r = new Racer { Seat = seat, Computer = computer, Name = game.GetPlayerName(seat),
+        var r = new Racer
+        {
+            Seat = seat,
+            Computer = computer,
+            Name = game.GetPlayerName(seat),
             Lane = Math.Clamp((int)MathF.Round(offset / LaneWidth), -1, 1),
-            Distance = Math.Clamp(Vector2.Dot(delta, forward), -24, -1) };
+            Distance = Math.Clamp(Vector2.Dot(delta, forward), -24, -1)
+        };
         r.Offset = r.Lane * LaneWidth;
         Vector2 start = Sample(r.Distance, r.Offset, out var startDirection);
         r.Heading = MathF.Atan2(startDirection.X, startDirection.Y);
@@ -386,6 +396,17 @@ public class MapScript : IWasmModule
         foreach (var r in racers)
         {
             if (r.Withdrawn) continue;
+            r.NextCrystalAt = 0;
+            r.NextPowerHint = 0;
+            r.Charged = true;
+            r.StoredPower = Power.None;
+            r.Charges = 0;
+            r.Target = null;
+            r.LeftHeld = r.RightHeld = false;
+            r.Boost = r.Draft = r.Drag = 0;
+            r.Flying = false;
+            r.LaunchAttempted = r.LaunchReady = false;
+            game.SetAbilityState(r.Unit, AbilityIds.Fireball, true, true);
             game.SetPlayerGold(r.Seat, r.Coins);
             SetGarageControls(r, false, false);
             if (!r.Computer) BindDriver(r);
@@ -400,6 +421,13 @@ public class MapScript : IWasmModule
             garage ? -18 : -26, garage ? 130 : 0, true, 7, true);
         game.BindPlayerKeyToAbility(r.Seat, r.Unit, "A", AbilityIds.SteerLeft, AbilityIds.SteerLeftStop);
         game.BindPlayerKeyToAbility(r.Seat, r.Unit, "D", AbilityIds.SteerRight, AbilityIds.SteerRightStop);
+        if (!garage)
+        {
+            game.BindPlayerKeyToAbility(r.Seat, r.Unit, "Q", AbilityIds.TurboBoost, "");
+            game.BindPlayerKeyToAbility(r.Seat, r.Unit, "E", CrystalAbility, "");
+            game.BindPlayerKeyToAbility(r.Seat, r.Unit, "F", AbilityIds.Fireball, "");
+            game.BindPlayerKeyToAbility(r.Seat, r.Unit, "R", RepairAbility, "");
+        }
     }
 
     /// <summary>Gives back the keys this seat's driver holds, so a retired seat stops steering anyone.</summary>
@@ -519,9 +547,11 @@ public class MapScript : IWasmModule
     private void AddPickup(float distance, float offset, bool coin = false)
     {
         var p = Sample(distance, offset, out var forward);
-        var pickup = new Pickup {
+        var pickup = new Pickup
+        {
             Position = new(p.X, game.GetTerrainHeight(p.X, p.Y), p.Y),
-            IsCoin = coin, Facing = MathF.Atan2(forward.X, forward.Y)
+            IsCoin = coin,
+            Facing = MathF.Atan2(forward.X, forward.Y)
         };
         SpawnPickup(pickup);
         pickups.Add(pickup);
@@ -529,7 +559,7 @@ public class MapScript : IWasmModule
 
     private void SpawnPickup(Pickup c)
     {
-        string template = c.IsCoin ? "unit/race_coin" : UnitIds.Kevin;
+        string template = c.IsCoin ? "unit/race_coin" : UnitIds.PowerCrystal;
         c.Model = game.SpawnUnitForPlayer(template, new Vector2(c.Position.X, c.Position.Z), 0, false, true);
         if (c.Model.IsValid)
         {
@@ -543,10 +573,21 @@ public class MapScript : IWasmModule
     private static bool Racing(Racer r) => !r.Withdrawn && !float.IsFinite(r.Finish);
     private static bool Directed(Power p) => p == Power.FrostBolt || p == Power.Disruptor;
 
+    private static float DistanceSqToSegment(Vector3 from, Vector3 to, Vector3 point)
+    {
+        float x = to.X - from.X;
+        float z = to.Z - from.Z;
+        float px = point.X - from.X;
+        float pz = point.Z - from.Z;
+        float lengthSq = x * x + z * z;
+        float t = lengthSq > 0.0001f ? Math.Clamp((px * x + pz * z) / lengthSq, 0, 1) : 0;
+        float dx = px - x * t;
+        float dz = pz - z * t;
+        return dx * dx + dz * dz;
+    }
+
     private void UpdatePickups()
     {
-        if (clock < nextPickupCheck) return;
-        nextPickupCheck = clock + 0.06f;
         foreach (var c in pickups)
         {
             if (!c.Model.IsValid)
@@ -555,11 +596,17 @@ public class MapScript : IWasmModule
                 continue;
             }
             Racer? winner = null;
-            float closest = 4;
+            float closest = PickupRadiusSq;
             foreach (var r in racers)
             {
-                if (!Racing(r) || r.Flying || (!c.IsCoin && r.StoredPower != Power.None)) continue;
-                float distance = Vector3.DistanceSquared(r.WorldPosition, c.Position);
+                if (!Racing(r) || r.Flying) continue;
+                float distance = DistanceSqToSegment(r.PreviousWorldPosition, r.WorldPosition, c.Position);
+                if (!c.IsCoin && r.StoredPower != Power.None)
+                {
+                    if (distance < PickupRadiusSq) HintHeldPower(r);
+                    continue;
+                }
+                if (!c.IsCoin && r.NextCrystalAt > 0 && clock < r.NextCrystalAt) continue;
                 if (distance < closest || (winner != null && distance == closest && r.Seat < winner.Seat))
                 {
                     closest = distance;
@@ -567,6 +614,7 @@ public class MapScript : IWasmModule
                 }
             }
             if (winner == null) continue;
+            if (!c.IsCoin) winner.NextCrystalAt = clock + CrystalPickupCooldown;
             game.DestroyUnit(c.Model, false, false);
             c.Model = UnitId.Invalid;
             c.RespawnAt = clock + 7;
@@ -592,9 +640,15 @@ public class MapScript : IWasmModule
 
     private static string PowerName(Power power) => power switch
     {
-        Power.Grip => "Rally tyres", Power.Shield => "Ember shield",
-        Power.FrostBolt => "Frost bolt", Power.Disruptor => "Disruptor dart",
-        Power.Shockwave => "Shockwave", Power.Blackout => "Blackout", Power.Mine => "Ember mines", Power.Winterlock => "Winterlock", _ => ""
+        Power.Grip => "Rally tyres",
+        Power.Shield => "Ember shield",
+        Power.FrostBolt => "Frost bolt",
+        Power.Disruptor => "Disruptor dart",
+        Power.Shockwave => "Shockwave",
+        Power.Blackout => "Blackout",
+        Power.Mine => "Ember mines",
+        Power.Winterlock => "Winterlock",
+        _ => ""
     };
 
     private Power RollPower(Racer r)
@@ -616,9 +670,21 @@ public class MapScript : IWasmModule
         throw new InvalidOperationException("Crystal odds must total 100 at each end of the field.");
     }
 
+    private void HintHeldPower(Racer r)
+    {
+        if (r.Computer || clock < r.NextPowerHint) return;
+        r.NextPowerHint = clock + 3;
+        string name = game.Translate(PowerName(r.StoredPower), r.Seat);
+        string hint = Directed(r.StoredPower)
+            ? "Holding {0} — F to choose a rival, E to fire"
+            : "Holding {0} — press E to use it";
+        Notify(r, string.Format(hint, name), Amber);
+    }
+
     private void CollectPower(Racer r, Vector3 position)
     {
         r.StoredPower = RollPower(r);
+        r.NextPowerHint = clock + 2;
         r.Charges = r.StoredPower == Power.Mine ? MineCharges : 1;
         r.Target = null;
         game.SetAbilityState(r.Unit, CrystalAbility, false, false);
@@ -829,7 +895,6 @@ public class MapScript : IWasmModule
             }
         }
         delta = Math.Min(clock, delta);
-        UpdatePickups();
         // Snapshot all gaps before moving anyone, so changing the standings cannot change traffic.
         foreach (var r in racers)
         {
@@ -845,9 +910,11 @@ public class MapScript : IWasmModule
         foreach (var r in racers)
         {
             if (r.Withdrawn) continue;
+            r.PreviousWorldPosition = r.WorldPosition;
             if (float.IsFinite(r.Finish)) Park(r, delta);
             else Advance(r, delta);
         }
+        UpdatePickups();
 
         if (clock >= nextBoard)
         {
@@ -860,7 +927,7 @@ public class MapScript : IWasmModule
         PublishBoard();
         game.SetSummaryTableHeaders("Place", "Driver", "Time", "Best Lap");
         for (int i = 0; i < racers.Count; i++)
-            game.SetSummaryTableRow($"{i+1}", racers[i].Name, racers[i].Withdrawn ? "Retired" : RaceTime(racers[i].Finish),
+            game.SetSummaryTableRow($"{i + 1}", racers[i].Name, racers[i].Withdrawn ? "Retired" : RaceTime(racers[i].Finish),
                 float.IsFinite(racers[i].BestLap) ? RaceTime(racers[i].BestLap) : "—");
         game.ShowSummaryTable("Ember Circuit", true);
     }
@@ -949,7 +1016,6 @@ public class MapScript : IWasmModule
             else if (toGate < GateLookAhead && r.AnnouncedGate != r.NextGate)
             {
                 r.AnnouncedGate = r.NextGate;
-                Notify(r, gate.Lane switch { -1 => "Recharge: left", 0 => "Recharge: centre", _ => "Recharge: right" }, Cyan);
             }
         }
 
@@ -988,7 +1054,7 @@ public class MapScript : IWasmModule
                 if (ahead < 0) ahead += Length;
                 if (ahead < 9 + Math.Max(CruiseSpeed, r.Speed) * 1.25f) r.Lane = 0;
             }
-            r.Offset += Math.Clamp(r.Lane * LaneWidth - r.Offset, -5*dt, 5*dt);
+            r.Offset += Math.Clamp(r.Lane * LaneWidth - r.Offset, -5 * dt, 5 * dt);
             r.Distance += r.Speed * dt;
         }
         else
@@ -1185,7 +1251,8 @@ public class MapScript : IWasmModule
 
     private void PublishBoard()
     {
-        racers.Sort((a,b) => {
+        racers.Sort((a, b) =>
+        {
             if (a.Withdrawn != b.Withdrawn) return a.Withdrawn ? 1 : -1;
             int result = a.Finish.CompareTo(b.Finish);
             if (result == 0) result = b.Distance.CompareTo(a.Distance);
@@ -1198,13 +1265,13 @@ public class MapScript : IWasmModule
         {
             var r = racers[i];
             string drive = r.FrozenUntil > clock ? "Frozen" : r.Boost > 0 ? "»»" : r.Charged ? "[Q]" :
-                r.Draft > 0 ? $"{(int)(100*r.Draft/DraftSeconds)}%" : "—";
+                r.Draft > 0 ? $"{(int)(100 * r.Draft / DraftSeconds)}%" : "—";
             string status = r.Withdrawn ? "Retired" : float.IsFinite(r.Finish) ? RaceTime(r.Finish) :
                 $"{1 + r.CompletedLaps}/{Laps}   {drive}   HP {r.Integrity}   Coins {r.Coins}";
             if (r.StoredPower != Power.None) status += "   [E] " + game.Translate(PowerName(r.StoredPower), r.Seat) +
                 (r.StoredPower == Power.Mine ? " ×" + r.Charges : "") +
                 (r.Target == null ? "" : " → " + r.Target.Name);
-            AddRow($"#{i+1}", $"{r.Name}   {status}");
+            AddRow($"#{i + 1}", $"{r.Name}   {status}");
         }
     }
 }
