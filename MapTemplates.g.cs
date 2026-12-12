@@ -10,17 +10,17 @@ namespace Realm.Maps;
 public static class UnitIds
 {
 	public const string Chad = "unit/chad";
-	public const string Kevin = "unit/kevin";
+	public const string PowerCrystal = "unit/power_crystal";
 	public const string ChariotRacer = "unit/chariot_racer";
-	public const string ItemCrystal = "unit/item_crystal";
-	public const string TrackHazard = "unit/track_hazard";
-	public const string ShellProjectile = "unit/shell_projectile";
+	public const string Aguja = "unit/aguja";
+	public const string Mastodonte = "unit/mastodonte";
+	public const string RaceCoin = "unit/race_coin";
+	public const string ClockTower = "building/clock_tower";
+	public const string TimberFramedHouse = "building/timber_framed_house";
 }
 
 public static class BuildingIds
 {
-	public const string ClockTower = "building/clock_tower";
-	public const string TimberFramedHouse = "building/timber_framed_house";
 }
 
 public static class ResourceIds
@@ -33,6 +33,17 @@ public static class PropIds
 {
 	public const string CrystalCluster29 = "prop/crystal_cluster_29";
 	public const string SpikedWoodenStake = "prop/spiked_wooden_stake";
+	public const string FestivalGate = "prop/festival_gate";
+	public const string FairLantern = "prop/fair_lantern";
+	public const string MerchantHouse = "prop/merchant_house";
+	public const string RootwoodTree = "prop/rootwood_tree";
+	public const string MoonSpire = "prop/moon_spire";
+	public const string BellTower = "prop/bell_tower";
+	public const string LanternMarketStall = "prop/lantern_market_stall";
+	public const string FairGarland = "prop/fair_garland";
+	public const string ElderrootMushrooms = "prop/elderroot_mushrooms";
+	public const string MoonriftAstrolabe = "prop/moonrift_astrolabe";
+	public const string RidgeMill = "prop/ridge_mill";
 }
 
 public static class AbilityIds
@@ -41,9 +52,17 @@ public static class AbilityIds
 	public const string Holylight = "ability/holylight";
 	public const string Lightning = "ability/lightning";
 	public const string TurboBoost = "ability/turbo_boost";
-	public const string UsePowerup = "ability/use_powerup";
-	public const string DriftHop = "ability/drift_hop";
-	public const string BrakeReverse = "ability/brake_reverse";
+	public const string SteerLeft = "ability/steer_left";
+	public const string SteerRight = "ability/steer_right";
+	public const string SteerLeftStop = "ability/steer_left_stop";
+	public const string SteerRightStop = "ability/steer_right_stop";
+	public const string GarageLaps = "ability/garage_laps";
+	public const string GarageCar = "ability/garage_car";
+	public const string GarageStart = "ability/garage_start";
+	public const string ScoutAxle = "ability/scout_axle";
+	public const string StoneguardPlating = "ability/stoneguard_plating";
+	public const string ReinforcedSuspension = "ability/reinforced_suspension";
+	public const string CoinRepair = "ability/coin_repair";
 }
 
 public static class WeaponIds

@@ -1,1453 +1,1277 @@
 namespace Realm.Maps;
 
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using Realm.Ecs;
+using Realm.Ecs.Components.Core;
 using Realm.MapAPI;
 
-public class MapScript : IWasmModule
+public partial class MapScript : IWasmModule
 {
-	private const int MaxRacers = 8;
-	private const int TotalLaps = 3;
-	private const int WaypointCount = 16;
-	private const int ItemBoxCount = 8;
-	private const int MaxHazards = 24;
-	private const int MaxProjectiles = 16;
-	private const int NeutralSlotFallback = 23;
-
-	private const float CountdownDurationSeconds = 3.2f;
-	private const float RocketBoostWindowSeconds = 0.6f;
-	private const float BaseMaxSpeed = 19.5f;
-	private const float TurboMaxSpeed = 29.0f;
-	private const float StarMaxSpeed = 30.5f;
-	private const float OffroadMaxSpeed = 11.2f;
-	private const float AccelerationRate = 18.0f;
-	private const float BrakeDecelerationRate = 34.0f;
-	private const float CoastDecelerationRate = 6.0f;
-	private const float BaseTurnRate = 2.75f;
-	private const float DriftTurnRate = 4.35f;
-	private const float TrackHalfWidth = 12.2f;
-	private const float KartRadius = 1.15f;
-	private const float LeaderboardIntervalSeconds = 0.3f;
-
-	private enum PowerUpType
-	{
-		None = 0,
-		TurboMushroom = 1,
-		GreenShell = 2,
-		RedShell = 3,
-		SpikeTrap = 4,
-		LightningBolt = 5,
-		StarPower = 6
-	}
-
-	private struct TrackRegion
-	{
-		public float MinX;
-		public float MinZ;
-		public float MaxX;
-		public float MaxZ;
-
-		public TrackRegion(float minX, float minZ, float maxX, float maxZ)
-		{
-			MinX = MathF.Min(minX, maxX);
-			MinZ = MathF.Min(minZ, maxZ);
-			MaxX = MathF.Max(minX, maxX);
-			MaxZ = MathF.Max(minZ, maxZ);
-		}
-
-		public readonly bool Contains(Vector3 pos) =>
-			pos.X >= MinX && pos.X <= MaxX && pos.Z >= MinZ && pos.Z <= MaxZ;
-	}
-
-	private class RacerState
-	{
-		public bool Active;
-		public int PlayerIndex;
-		public bool IsComputer;
-		public string DisplayName = string.Empty;
-		public string ColoredName = string.Empty;
-		public UnitId Unit = UnitId.Invalid;
-
-		public Vector3 Position;
-		public float HeadingRadians;
-		public float Speed;
-		public float VisualSpinOffset;
-
-		public bool HasSteerTarget;
-		public Vector3 SteerTarget;
-
-		public float BoostTimer;
-		public float DriftTimer;
-		public bool PendingMiniTurbo;
-		public float SpinOutTimer;
-		public float StarTimer;
-		public float ShockedTimer;
-		public float BrakeTimer;
-		public float BoostPadCooldown;
-		public float StarVfxCooldown;
-		public float TurboVfxCooldown;
-		public float RocketAttemptElapsed = -1f;
-
-		public PowerUpType HeldItem;
-		public int Lap = 1;
-		public int CheckpointStage;
-		public float RaceScore;
-		public int Rank = 1;
-		public bool Finished;
-		public float FinishTime;
-		public int FinishOrder;
-
-		public int AiWaypointIndex;
-		public float AiLaneOffset;
-		public float AiDecisionTimer;
-		public float AiTurboCooldown;
-	}
-
-	private class ItemBoxSlot
-	{
-		public Vector3 Position;
-		public UnitId Unit = UnitId.Invalid;
-		public float RespawnTimer;
-	}
-
-	private class HazardSlot
-	{
-		public bool Active;
-		public UnitId Unit = UnitId.Invalid;
-		public Vector3 Position;
-		public int OwnerPlayerIndex;
-		public float GraceTimer;
-		public float RemainingLifetime;
-	}
-
-	private class ShellProjectileSlot
-	{
-		public bool Active;
-		public UnitId Unit = UnitId.Invalid;
-		public Vector3 Position;
-		public float HeadingRadians;
-		public float Speed;
-		public int OwnerPlayerIndex;
-		public bool IsHoming;
-		public int BouncesRemaining;
-		public float GraceTimer;
-		public float RemainingLifetime;
-	}
-
-	private readonly RacerState[] _racers = new RacerState[MaxRacers];
-	private readonly int[] _rankedIndices = new int[MaxRacers];
-	private readonly ItemBoxSlot[] _itemBoxes = new ItemBoxSlot[ItemBoxCount];
-	private readonly HazardSlot[] _hazards = new HazardSlot[MaxHazards];
-	private readonly ShellProjectileSlot[] _projectiles = new ShellProjectileSlot[MaxProjectiles];
-	private readonly Vector2[] _waypoints = new Vector2[WaypointCount];
-
-	private IGameAPI _api = null!;
-	private TrackRegion _finishRegion;
-	private TrackRegion _checkpoint1Region;
-	private TrackRegion _checkpoint2Region;
-	private TrackRegion _checkpoint3Region;
-	private TrackRegion _boostPadEastRegion;
-	private TrackRegion _boostPadWestRegion;
-
-	private int _racerCount;
-	private int _neutralSlot = NeutralSlotFallback;
-	private int _finishedCount;
-	private float _countdownRemaining;
-	private int _lastAnnouncedSecond = -1;
-	private bool _raceStarted;
-	private bool _raceEnded;
-	private float _raceElapsed;
-	private float _leaderboardRefreshTimer;
-	private float _endGameTimer = -1f;
-	private int _winnerRacerIndex = -1;
-
-	public void Initialize(IGameAPI api)
-	{
-		_api = api;
-
-		for (int i = 0; i < MaxRacers; i++)
-		{
-			_racers[i] = new RacerState();
-			_rankedIndices[i] = i;
-		}
-		for (int i = 0; i < MaxHazards; i++) _hazards[i] = new HazardSlot();
-		for (int i = 0; i < MaxProjectiles; i++) _projectiles[i] = new ShellProjectileSlot();
-
-		InitializeTrackWaypoints();
-		LoadTrackRegions();
-		EnsureParticipants();
-		SpawnRacers();
-		SpawnItemBoxes();
-		SetupInitialHudAndLeaderboard();
-
-		_api.OnUnitOrdered += HandleUnitOrdered;
-		_api.OnSpellCast += HandleSpellCast;
-		_api.OnPlayerChatMessage += HandlePlayerChatMessage;
-		_api.OnPlayerLeft += HandlePlayerLeft;
-
-		_countdownRemaining = CountdownDurationSeconds;
-		_lastAnnouncedSecond = 4;
-		_raceStarted = false;
-		_raceEnded = false;
-		_raceElapsed = 0f;
-	}
-
-	public void Update(IGameAPI api, float delta)
-	{
-		if (delta <= 0f) return;
-		if (delta > 0.1f) delta = 0.1f;
-
-		if (!_raceStarted)
-		{
-			UpdateCountdown(delta);
-			return;
-		}
-
-		_raceElapsed += delta;
-
-		if (_endGameTimer > 0f)
-		{
-			_endGameTimer -= delta;
-			if (_endGameTimer <= 0f)
-			{
-				FinalizeMatchOutcome();
-				return;
-			}
-		}
-
-		UpdateRacers(delta);
-		ResolveKartCollisions();
-		UpdateItemBoxes(delta);
-		UpdateHazards(delta);
-		UpdateProjectiles(delta);
-		UpdateRankings();
-
-		_leaderboardRefreshTimer -= delta;
-		if (_leaderboardRefreshTimer <= 0f)
-		{
-			_leaderboardRefreshTimer = LeaderboardIntervalSeconds;
-			PublishLeaderboard();
-		}
-	}
-
-	private void InitializeTrackWaypoints()
-	{
-		_waypoints[0] = new Vector2(0f, -48f);
-		_waypoints[1] = new Vector2(36f, -48f);
-		_waypoints[2] = new Vector2(64f, -42f);
-		_waypoints[3] = new Vector2(82f, -24f);
-		_waypoints[4] = new Vector2(88f, 0f);
-		_waypoints[5] = new Vector2(82f, 24f);
-		_waypoints[6] = new Vector2(64f, 42f);
-		_waypoints[7] = new Vector2(36f, 48f);
-		_waypoints[8] = new Vector2(0f, 48f);
-		_waypoints[9] = new Vector2(-36f, 48f);
-		_waypoints[10] = new Vector2(-64f, 42f);
-		_waypoints[11] = new Vector2(-82f, 24f);
-		_waypoints[12] = new Vector2(-88f, 0f);
-		_waypoints[13] = new Vector2(-82f, -24f);
-		_waypoints[14] = new Vector2(-64f, -42f);
-		_waypoints[15] = new Vector2(-36f, -48f);
-	}
-
-	private void LoadTrackRegions()
-	{
-		_finishRegion = ReadRegionOrDefault("finish_line", -3f, -61f, 3f, -35f);
-		_checkpoint1Region = ReadRegionOrDefault("checkpoint_1", 74f, -6f, 102f, 6f);
-		_checkpoint2Region = ReadRegionOrDefault("checkpoint_2", -4f, 35f, 4f, 61f);
-		_checkpoint3Region = ReadRegionOrDefault("checkpoint_3", -102f, -6f, -74f, 6f);
-		_boostPadEastRegion = ReadRegionOrDefault("boost_pad_east", 24f, -54f, 32f, -42f);
-		_boostPadWestRegion = ReadRegionOrDefault("boost_pad_west", -32f, 42f, -24f, 54f);
-	}
-
-	private TrackRegion ReadRegionOrDefault(string name, float fallbackMinX, float fallbackMinZ, float fallbackMaxX, float fallbackMaxZ)
-	{
-		if (_api.TryGetCoordinate(name, out Vector3 min, out Vector3 max))
-		{
-			return new TrackRegion(min.X, min.Z, max.X, max.Z);
-		}
-		return new TrackRegion(fallbackMinX, fallbackMinZ, fallbackMaxX, fallbackMaxZ);
-	}
-
-	private void EnsureParticipants()
-	{
-		var activePlayers = _api.GetActivePlayers();
-		_racerCount = 0;
-
-		for (int i = 0; i < activePlayers.Length && _racerCount < MaxRacers; i++)
-		{
-			PlayerId p = activePlayers[i];
-			RacerState racer = _racers[_racerCount];
-			racer.Active = true;
-			racer.PlayerIndex = p.Value;
-			racer.IsComputer = p.IsComputer;
-			racer.DisplayName = string.IsNullOrWhiteSpace(p.Name) ? $"Racer {p.Value + 1}" : p.Name;
-			racer.ColoredName = p.ColoredName;
-			_racerCount++;
-		}
-
-		if (_racerCount == 1)
-		{
-			int desiredAiCount = 3;
-			for (int candidate = 0; candidate < EcsSharedMemory.MAX_PLAYERS && desiredAiCount > 0; candidate++)
-			{
-				if (IsPlayerSeated(candidate)) continue;
-				if (_api.AddComputerPlayer(candidate, $"Chariot AI {candidate}"))
-				{
-					PlayerId ai = _api.GetPlayer(candidate);
-					RacerState racer = _racers[_racerCount];
-					racer.Active = true;
-					racer.PlayerIndex = candidate;
-					racer.IsComputer = true;
-					racer.DisplayName = ai.Name;
-					racer.ColoredName = ai.ColoredName;
-					_racerCount++;
-					desiredAiCount--;
-				}
-			}
-		}
-
-		for (int slot = EcsSharedMemory.MAX_PLAYERS - 1; slot >= 0; slot--)
-		{
-			if (!IsPlayerSeated(slot))
-			{
-				_neutralSlot = slot;
-				break;
-			}
-		}
-	}
-
-	private bool IsPlayerSeated(int playerIndex)
-	{
-		for (int i = 0; i < _racerCount; i++)
-		{
-			if (_racers[i].PlayerIndex == playerIndex) return true;
-		}
-		return false;
-	}
-
-	private void SpawnRacers()
-	{
-		float startFacing = MathF.PI * 0.5f;
-
-		for (int i = 0; i < _racerCount; i++)
-		{
-			RacerState racer = _racers[i];
-			Vector3 spawn = ResolveStartPosition(racer.PlayerIndex, i);
-			UnitId unit = _api.SpawnUnitForPlayer(UnitIds.ChariotRacer, new Vector2(spawn.X, spawn.Z), racer.PlayerIndex, true, true);
-			if (!unit.IsValid) continue;
-
-			racer.Unit = unit;
-			racer.Position = unit.Position;
-			racer.HeadingRadians = startFacing;
-			racer.Speed = 0f;
-			racer.Lap = 1;
-			racer.CheckpointStage = 0;
-			racer.Rank = i + 1;
-			racer.AiWaypointIndex = 0;
-			racer.AiLaneOffset = ((i % 3) - 1) * 3.0f;
-
-			unit.CommandsFrozen = true;
-			unit.Invulnerable = true;
-			unit.HideHealthAndManaBars = true;
-			_api.SetUnitLevel(unit, 1);
-			_api.SetUnitFacing(unit, startFacing);
-			_api.SetAbilityState(unit, AbilityIds.UsePowerup, true, false);
-
-			if (!racer.IsComputer)
-			{
-				PlayerId player = _api.GetPlayer(racer.PlayerIndex);
-				player.SelectUnit(unit);
-				player.SetHudElementVisible(HudElement.ResourceBar, false);
-				ApplyChaseCamera(racer.PlayerIndex, unit);
-				player.SendMessage("CHARIOT RACER: Right-click to steer | [Q] Turbo | [W] Power-Up | [E] Drift | [R] Brake/Recover");
-				player.SendMessage("Tip: Hit [Q] right on GO for a Rocket Start! Chat '-top' for overhead camera or '-chase' for 3rd person.");
-			}
-		}
-	}
-
-	private Vector3 ResolveStartPosition(int playerIndex, int racerOrder)
-	{
-		Vector3 anchor = _api.GetSpawnAnchor(playerIndex);
-		if (anchor != Vector3.Zero) return anchor;
-
-		anchor = _api.GetSpawnAnchor(playerIndex + 1);
-		if (anchor != Vector3.Zero) return anchor;
-
-		int row = racerOrder / 2;
-		int col = racerOrder % 2;
-		float x = -8.0f - (row * 6.0f) - (col * 2.0f);
-		float z = col == 0 ? -51.0f : -45.0f;
-		return new Vector3(x, _api.GetTerrainHeight(x, z), z);
-	}
-
-	private void ApplyChaseCamera(int playerIndex, UnitId unit)
-	{
-		if (!unit.IsValid) return;
-		_api.SetPlayerCameraFollowUnit(
-			playerIndex,
-			unit,
-			distance: 13.5f,
-			heightOffset: 7.0f,
-			pitchDegrees: -25.0f,
-			yawOffsetDegrees: 0.0f,
-			alignToUnitFacing: true,
-			smoothing: 11.0f,
-			lockCameraInput: true);
-	}
-
-	private void SpawnItemBoxes()
-	{
-		float[] zSlots = { -54.0f, -50.0f, -46.0f, -42.0f };
-		for (int i = 0; i < 4; i++)
-		{
-			CreateItemBoxSlot(i, 46.0f, zSlots[i]);
-			CreateItemBoxSlot(i + 4, -46.0f, -zSlots[i]);
-		}
-	}
-
-	private void CreateItemBoxSlot(int index, float x, float z)
-	{
-		float y = _api.GetTerrainHeight(x, z);
-		var pos = new Vector3(x, y, z);
-		UnitId box = _api.SpawnUnitForPlayer(UnitIds.ItemCrystal, new Vector2(x, z), _neutralSlot, true, true);
-		if (box.IsValid)
-		{
-			box.CommandsFrozen = true;
-			box.Invulnerable = true;
-			box.HideHealthAndManaBars = true;
-		}
-		_itemBoxes[index] = new ItemBoxSlot
-		{
-			Position = pos,
-			Unit = box,
-			RespawnTimer = 0f
-		};
-	}
-
-	private void SetupInitialHudAndLeaderboard()
-	{
-		_api.SetLeaderboardVisible("CHARIOT RACER (3 LAPS)", true);
-		PublishLeaderboard();
-	}
-
-	private void UpdateCountdown(float delta)
-	{
-		_countdownRemaining -= delta;
-		int sec = (int)MathF.Ceiling(_countdownRemaining);
-
-		if (sec >= 1 && sec <= 3 && sec != _lastAnnouncedSecond)
-		{
-			_lastAnnouncedSecond = sec;
-			_api.BroadcastMessage($"Starting in {sec}...");
-			_api.ShowFeedbackText($"{sec}...", new Vector3(1.0f, 0.85f, 0.2f));
-		}
-
-		if (_countdownRemaining <= 0f)
-		{
-			_raceStarted = true;
-			_api.BroadcastMessage("GO! Race 3 Laps!");
-			_api.ShowFeedbackText("GO!", new Vector3(0.2f, 1.0f, 0.35f));
-
-			for (int i = 0; i < _racerCount; i++)
-			{
-				RacerState r = _racers[i];
-				if (!r.Active || !r.Unit.IsValid) continue;
-
-				if (r.RocketAttemptElapsed >= 0f && r.RocketAttemptElapsed <= RocketBoostWindowSeconds)
-				{
-					r.BoostTimer = 2.0f;
-					r.Speed = TurboMaxSpeed;
-					_api.CreateFloatingText("ROCKET START!", r.Position + new Vector3(0f, 2.5f, 0f), new Vector3(0.3f, 1.0f, 0.4f), 1.4f);
-					_api.SpawnExpandingGroundRing(r.Position, 6f, 15f, 0.5f, new Vector3(1.0f, 0.8f, 0.1f));
-				}
-			}
-		}
-	}
-
-	private void HandleUnitOrdered(UnitId unit, string order, Vector3 targetPosition)
-	{
-		RacerState? racer = FindRacerByUnit(unit);
-		if (racer == null || racer.IsComputer) return;
-
-		if (string.Equals(order, "move", StringComparison.OrdinalIgnoreCase) ||
-			string.Equals(order, "attack_move", StringComparison.OrdinalIgnoreCase))
-		{
-			racer.SteerTarget = targetPosition;
-			racer.HasSteerTarget = true;
-		}
-		else if (string.Equals(order, "stop", StringComparison.OrdinalIgnoreCase) ||
-				 string.Equals(order, "hold", StringComparison.OrdinalIgnoreCase))
-		{
-			racer.HasSteerTarget = false;
-			racer.BrakeTimer = 0.6f;
-		}
-	}
-
-	private void HandleSpellCast(UnitId caster, string abilityId, Vector3 targetPosition)
-	{
-		_ = targetPosition;
-		RacerState? racer = FindRacerByUnit(caster);
-		if (racer == null) return;
-
-		if (string.Equals(abilityId, AbilityIds.TurboBoost, StringComparison.OrdinalIgnoreCase))
-		{
-			if (!_raceStarted)
-			{
-				racer.RocketAttemptElapsed = CountdownDurationSeconds - _countdownRemaining;
-				_api.CreateFloatingText("REV UP!", racer.Position + new Vector3(0f, 2.2f, 0f), new Vector3(1.0f, 0.75f, 0.2f), 0.7f);
-				return;
-			}
-
-			TriggerBoost(racer, 1.8f, "TURBO!");
-		}
-		else if (string.Equals(abilityId, AbilityIds.UsePowerup, StringComparison.OrdinalIgnoreCase))
-		{
-			if (!_raceStarted) return;
-			ActivateHeldPowerUp(racer);
-		}
-		else if (string.Equals(abilityId, AbilityIds.DriftHop, StringComparison.OrdinalIgnoreCase))
-		{
-			if (!_raceStarted) return;
-			racer.DriftTimer = 1.4f;
-			racer.PendingMiniTurbo = true;
-			_api.CreateFloatingText("DRIFT!", racer.Position + new Vector3(0f, 2.1f, 0f), new Vector3(0.4f, 0.9f, 1.0f), 0.7f);
-		}
-		else if (string.Equals(abilityId, AbilityIds.BrakeReverse, StringComparison.OrdinalIgnoreCase))
-		{
-			if (!_raceStarted) return;
-			if (racer.Speed < 3.5f)
-			{
-				RecoverRacerToTrack(racer);
-			}
-			else
-			{
-				racer.BrakeTimer = 0.75f;
-				racer.HasSteerTarget = false;
-			}
-		}
-	}
-
-	private void HandlePlayerChatMessage(string message, int playerIndex)
-	{
-		RacerState? racer = FindRacerByPlayer(playerIndex);
-		if (racer == null || !racer.Unit.IsValid) return;
-
-		string trimmed = message.Trim().ToLowerInvariant();
-		PlayerId player = _api.GetPlayer(playerIndex);
-
-		if (trimmed == "-top")
-		{
-			player.FollowUnitWithCamera(racer.Unit, 14f, 26f, -58f, 0f, false, 9f, false);
-			player.SendMessage("Camera: Overhead Track View");
-		}
-		else if (trimmed == "-chase")
-		{
-			ApplyChaseCamera(playerIndex, racer.Unit);
-			player.SendMessage("Camera: Chase View");
-		}
-		else if (trimmed == "-wide")
-		{
-			player.FollowUnitWithCamera(racer.Unit, 20f, 11f, -30f, 0f, true, 9f, true);
-			player.SendMessage("Camera: Wide Chase View");
-		}
-		else if (trimmed == "-stuck")
-		{
-			RecoverRacerToTrack(racer);
-		}
-	}
-
-	private void HandlePlayerLeft(int playerIndex)
-	{
-		RacerState? racer = FindRacerByPlayer(playerIndex);
-		if (racer != null)
-		{
-			racer.IsComputer = true;
-		}
-	}
-
-	private void UpdateRacers(float delta)
-	{
-		for (int i = 0; i < _racerCount; i++)
-		{
-			RacerState racer = _racers[i];
-			if (!racer.Active || !racer.Unit.IsValid || racer.Unit.IsDead) continue;
-
-			if (racer.BoostPadCooldown > 0f) racer.BoostPadCooldown -= delta;
-			if (racer.ShockedTimer > 0f) racer.ShockedTimer -= delta;
-
-			if (racer.StarTimer > 0f)
-			{
-				racer.StarTimer -= delta;
-				racer.StarVfxCooldown -= delta;
-				if (racer.StarVfxCooldown <= 0f)
-				{
-					racer.StarVfxCooldown = 0.25f;
-					_api.SpawnExpandingGroundRing(racer.Position, 3.2f, 12f, 0.35f, new Vector3(1.0f, 0.9f, 0.2f));
-				}
-			}
-
-			if (racer.BoostTimer > 0f)
-			{
-				racer.BoostTimer -= delta;
-				racer.TurboVfxCooldown -= delta;
-				if (racer.TurboVfxCooldown <= 0f)
-				{
-					racer.TurboVfxCooldown = 0.2f;
-					_api.SpawnVisualEffect("fireblast", racer.Position, 0.65f);
-				}
-			}
-
-			if (racer.DriftTimer > 0f)
-			{
-				racer.DriftTimer -= delta;
-				if (racer.DriftTimer <= 0f && racer.PendingMiniTurbo)
-				{
-					racer.PendingMiniTurbo = false;
-					TriggerBoost(racer, 1.0f, "MINI-TURBO!");
-				}
-			}
-
-			if (racer.BrakeTimer > 0f) racer.BrakeTimer -= delta;
-
-			if (racer.SpinOutTimer > 0f)
-			{
-				racer.SpinOutTimer -= delta;
-				racer.VisualSpinOffset += delta * 14.0f;
-				racer.Speed = MathF.Max(0f, racer.Speed - BrakeDecelerationRate * delta);
-				if (racer.SpinOutTimer <= 0f)
-				{
-					racer.VisualSpinOffset = 0f;
-				}
-			}
-			else
-			{
-				if (racer.IsComputer || racer.Finished)
-				{
-					UpdateAiSteering(racer, delta);
-				}
-
-				UpdateSteerAndThrottle(racer, delta);
-			}
-
-			AdvanceKartPosition(racer, delta);
-			CheckTrackRegionsAndLaps(racer);
-		}
-	}
-
-	private void UpdateAiSteering(RacerState racer, float delta)
-	{
-		Vector2 wp = _waypoints[racer.AiWaypointIndex];
-		int nextIdx = (racer.AiWaypointIndex + 1) % WaypointCount;
-		Vector2 nextWp = _waypoints[nextIdx];
-		Vector2 dir = nextWp - wp;
-		float len = dir.Length();
-		Vector2 perp = len > 0.001f ? new Vector2(-dir.Y / len, dir.X / len) : Vector2.UnitY;
-		Vector2 aim = wp + perp * racer.AiLaneOffset;
-
-		float distSq = Vector2.DistanceSquared(new Vector2(racer.Position.X, racer.Position.Z), aim);
-		if (distSq < 11.0f * 11.0f)
-		{
-			racer.AiWaypointIndex = nextIdx;
-			racer.AiLaneOffset = _api.RandomFloat(-4.5f, 4.5f);
-		}
-
-		racer.SteerTarget = new Vector3(aim.X, racer.Position.Y, aim.Y);
-		racer.HasSteerTarget = true;
-
-		if (racer.Finished) return;
-
-		if (racer.AiTurboCooldown > 0f) racer.AiTurboCooldown -= delta;
-
-		racer.AiDecisionTimer -= delta;
-		if (racer.AiDecisionTimer > 0f) return;
-		racer.AiDecisionTimer = _api.RandomFloat(0.6f, 1.4f);
-
-		if (racer.HeldItem != PowerUpType.None)
-		{
-			ActivateHeldPowerUp(racer);
-		}
-		else if (racer.AiTurboCooldown <= 0f && _api.RandomInt(0, 3) == 0)
-		{
-			TriggerBoost(racer, 1.6f, "AI TURBO");
-			racer.AiTurboCooldown = 7.0f;
-		}
-	}
-
-	private void UpdateSteerAndThrottle(RacerState racer, float delta)
-	{
-		if (racer.HasSteerTarget)
-		{
-			float dx = racer.SteerTarget.X - racer.Position.X;
-			float dz = racer.SteerTarget.Z - racer.Position.Z;
-			float distSq = dx * dx + dz * dz;
-
-			if (!racer.IsComputer && distSq < 4.5f * 4.5f)
-			{
-				racer.HasSteerTarget = false;
-			}
-			else if (distSq > 0.2f)
-			{
-				float targetYaw = MathF.Atan2(dx, dz);
-				float yawDiff = WrapAngle(targetYaw - racer.HeadingRadians);
-				float turnRate = racer.DriftTimer > 0f ? DriftTurnRate : BaseTurnRate;
-				float maxStep = turnRate * delta;
-
-				if (MathF.Abs(yawDiff) <= maxStep)
-				{
-					racer.HeadingRadians = targetYaw;
-				}
-				else
-				{
-					racer.HeadingRadians = WrapAngle(racer.HeadingRadians + MathF.Sign(yawDiff) * maxStep);
-				}
-			}
-		}
-
-		bool offroad = !IsOnRoad(racer.Position.X, racer.Position.Z);
-		float targetMaxSpeed = BaseMaxSpeed;
-
-		if (racer.StarTimer > 0f)
-		{
-			targetMaxSpeed = StarMaxSpeed;
-		}
-		else if (racer.BoostTimer > 0f)
-		{
-			targetMaxSpeed = TurboMaxSpeed;
-		}
-		else if (racer.ShockedTimer > 0f)
-		{
-			targetMaxSpeed = BaseMaxSpeed * 0.5f;
-		}
-		else if (offroad)
-		{
-			targetMaxSpeed = OffroadMaxSpeed;
-		}
-		else if (racer.DriftTimer > 0f)
-		{
-			targetMaxSpeed = BaseMaxSpeed * 0.92f;
-		}
-
-		if (racer.Finished) targetMaxSpeed = BaseMaxSpeed * 0.6f;
-
-		if (racer.BrakeTimer > 0f)
-		{
-			racer.Speed = MathF.Max(2.0f, racer.Speed - BrakeDecelerationRate * delta);
-		}
-		else if (racer.Speed < targetMaxSpeed)
-		{
-			float accel = racer.BoostTimer > 0f || racer.StarTimer > 0f ? AccelerationRate * 2.1f : AccelerationRate;
-			racer.Speed = MathF.Min(targetMaxSpeed, racer.Speed + accel * delta);
-		}
-		else if (racer.Speed > targetMaxSpeed)
-		{
-			racer.Speed = MathF.Max(targetMaxSpeed, racer.Speed - CoastDecelerationRate * 2.0f * delta);
-		}
-	}
-
-	private void AdvanceKartPosition(RacerState racer, float delta)
-	{
-		float forwardX = MathF.Sin(racer.HeadingRadians);
-		float forwardZ = MathF.Cos(racer.HeadingRadians);
-
-		float nextX = racer.Position.X + forwardX * racer.Speed * delta;
-		float nextZ = racer.Position.Z + forwardZ * racer.Speed * delta;
-
-		if (!_api.IsPointPassable(nextX, nextZ, PathingFlags.Ground))
-		{
-			bool canSlideX = _api.IsPointPassable(nextX, racer.Position.Z, PathingFlags.Ground);
-			bool canSlideZ = _api.IsPointPassable(racer.Position.X, nextZ, PathingFlags.Ground);
-
-			if (canSlideX)
-			{
-				nextZ = racer.Position.Z;
-				racer.HeadingRadians = MathF.Atan2(forwardX, -forwardZ * 0.25f);
-				racer.Speed *= 0.85f;
-			}
-			else if (canSlideZ)
-			{
-				nextX = racer.Position.X;
-				racer.HeadingRadians = MathF.Atan2(-forwardX * 0.25f, forwardZ);
-				racer.Speed *= 0.85f;
-			}
-			else
-			{
-				nextX = racer.Position.X - forwardX * 0.5f;
-				nextZ = racer.Position.Z - forwardZ * 0.5f;
-				racer.Speed *= 0.45f;
-			}
-		}
-
-		float nextY = _api.GetTerrainHeight(nextX, nextZ);
-		racer.Position = new Vector3(nextX, nextY, nextZ);
-		_api.TeleportUnit(racer.Unit, racer.Position);
-		_api.SetUnitFacing(racer.Unit, WrapAngle(racer.HeadingRadians + racer.VisualSpinOffset));
-		_api.SetUnitAnimation(racer.Unit, racer.Speed > 1.5f ? "Move" : "Idle");
-	}
-
-	private void ResolveKartCollisions()
-	{
-		float minDist = KartRadius * 2.0f;
-		float minDistSq = minDist * minDist;
-
-		for (int i = 0; i < _racerCount; i++)
-		{
-			RacerState a = _racers[i];
-			if (!a.Active || !a.Unit.IsValid) continue;
-
-			for (int j = i + 1; j < _racerCount; j++)
-			{
-				RacerState b = _racers[j];
-				if (!b.Active || !b.Unit.IsValid) continue;
-
-				float dx = b.Position.X - a.Position.X;
-				float dz = b.Position.Z - a.Position.Z;
-				float distSq = dx * dx + dz * dz;
-				if (distSq <= 0.0001f || distSq >= minDistSq) continue;
-
-				float dist = MathF.Sqrt(distSq);
-				float overlap = (minDist - dist) * 0.5f;
-				float nx = dx / dist;
-				float nz = dz / dist;
-
-				if (a.StarTimer > 0f && b.StarTimer <= 0f)
-				{
-					SpinOutRacer(b, "STAR SMASH!");
-				}
-				else if (b.StarTimer > 0f && a.StarTimer <= 0f)
-				{
-					SpinOutRacer(a, "STAR SMASH!");
-				}
-
-				TryNudgeRacer(a, -nx * overlap, -nz * overlap);
-				TryNudgeRacer(b, nx * overlap, nz * overlap);
-			}
-		}
-	}
-
-	private void TryNudgeRacer(RacerState racer, float offsetX, float offsetZ)
-	{
-		float tx = racer.Position.X + offsetX;
-		float tz = racer.Position.Z + offsetZ;
-		if (!_api.IsPointPassable(tx, tz, PathingFlags.Ground)) return;
-
-		racer.Position = new Vector3(tx, _api.GetTerrainHeight(tx, tz), tz);
-		_api.TeleportUnit(racer.Unit, racer.Position);
-	}
-
-	private void CheckTrackRegionsAndLaps(RacerState racer)
-	{
-		if (racer.BoostPadCooldown <= 0f &&
-			(_boostPadEastRegion.Contains(racer.Position) || _boostPadWestRegion.Contains(racer.Position)))
-		{
-			racer.BoostPadCooldown = 1.25f;
-			TriggerBoost(racer, 1.5f, "BOOST PAD!");
-		}
-
-		if (racer.Finished) return;
-
-		if (racer.CheckpointStage == 0 && _checkpoint1Region.Contains(racer.Position))
-		{
-			racer.CheckpointStage = 1;
-		}
-		else if (racer.CheckpointStage == 1 && _checkpoint2Region.Contains(racer.Position))
-		{
-			racer.CheckpointStage = 2;
-		}
-		else if (racer.CheckpointStage == 2 && _checkpoint3Region.Contains(racer.Position))
-		{
-			racer.CheckpointStage = 3;
-		}
-		else if (racer.CheckpointStage == 3 && _finishRegion.Contains(racer.Position))
-		{
-			racer.CheckpointStage = 0;
-			racer.Lap++;
-
-			if (racer.Lap > TotalLaps)
-			{
-				racer.Finished = true;
-				racer.FinishTime = _raceElapsed;
-				_finishedCount++;
-				racer.FinishOrder = _finishedCount;
-
-				_api.BroadcastMessage($"{racer.ColoredName} finished in position #{racer.FinishOrder} ({racer.FinishTime:F1}s)!");
-				_api.CreateFloatingText($"FINISH #{racer.FinishOrder}!", racer.Position + new Vector3(0f, 3.0f, 0f), new Vector3(1.0f, 0.9f, 0.2f), 2.5f);
-
-				if (racer.FinishOrder == 1)
-				{
-					_winnerRacerIndex = FindRacerIndex(racer);
-					_endGameTimer = 2.0f;
-				}
-			}
-			else
-			{
-				_api.SetUnitLevel(racer.Unit, racer.Lap);
-				if (!racer.IsComputer)
-				{
-					string lapMsg = racer.Lap == TotalLaps ? "FINAL LAP!" : $"LAP {racer.Lap} / {TotalLaps}";
-					_api.GetPlayer(racer.PlayerIndex).ShowFeedbackText(lapMsg, new Vector3(0.3f, 0.95f, 1.0f));
-					_api.GetPlayer(racer.PlayerIndex).SendMessage(lapMsg);
-				}
-			}
-		}
-
-		float wpProgress = ComputeWaypointProgress(racer.Position, racer.CheckpointStage);
-		racer.RaceScore = racer.Finished
-			? 1000000.0f - racer.FinishTime
-			: (racer.Lap * 100.0f) + (racer.CheckpointStage * 25.0f) + wpProgress;
-	}
-
-	private float ComputeWaypointProgress(Vector3 pos, int checkpointStage)
-	{
-		int startWp = checkpointStage * 4;
-		int endWp = startWp + 4;
-		float bestDistSq = float.MaxValue;
-		int bestWp = startWp;
-
-		for (int i = startWp; i <= endWp; i++)
-		{
-			Vector2 wp = _waypoints[i % WaypointCount];
-			float dx = pos.X - wp.X;
-			float dz = pos.Z - wp.Y;
-			float dSq = dx * dx + dz * dz;
-			if (dSq < bestDistSq)
-			{
-				bestDistSq = dSq;
-				bestWp = i;
-			}
-		}
-
-		return (bestWp - startWp) * 5.0f + MathF.Max(0f, 4.9f - MathF.Sqrt(bestDistSq) * 0.08f);
-	}
-
-	private void UpdateItemBoxes(float delta)
-	{
-		for (int i = 0; i < ItemBoxCount; i++)
-		{
-			ItemBoxSlot box = _itemBoxes[i];
-			if (box == null) continue;
-
-			if (!box.Unit.IsValid)
-			{
-				box.RespawnTimer -= delta;
-				if (box.RespawnTimer <= 0f)
-				{
-					UnitId respawned = _api.SpawnUnitForPlayer(UnitIds.ItemCrystal, new Vector2(box.Position.X, box.Position.Z), _neutralSlot, true, true);
-					if (respawned.IsValid)
-					{
-						respawned.CommandsFrozen = true;
-						respawned.Invulnerable = true;
-						respawned.HideHealthAndManaBars = true;
-						box.Unit = respawned;
-					}
-				}
-				continue;
-			}
-
-			for (int r = 0; r < _racerCount; r++)
-			{
-				RacerState racer = _racers[r];
-				if (!racer.Active || !racer.Unit.IsValid) continue;
-
-				float dx = racer.Position.X - box.Position.X;
-				float dz = racer.Position.Z - box.Position.Z;
-				if (dx * dx + dz * dz > 2.4f * 2.4f) continue;
-
-				_api.DestroyUnit(box.Unit, false, false);
-				box.Unit = UnitId.Invalid;
-				box.RespawnTimer = 6.0f;
-				_api.SpawnExpandingBurstSphere(box.Position, 3.0f, 12f, 0.35f, new Vector3(1.0f, 0.85f, 0.2f));
-
-				if (racer.HeldItem == PowerUpType.None)
-				{
-					GrantRandomPowerUp(racer);
-				}
-				break;
-			}
-		}
-	}
-
-	private void GrantRandomPowerUp(RacerState racer)
-	{
-		int roll = _api.RandomInt(0, 99);
-		PowerUpType item;
-
-		if (racer.Rank <= 1)
-		{
-			item = roll < 40 ? PowerUpType.SpikeTrap : roll < 75 ? PowerUpType.GreenShell : PowerUpType.TurboMushroom;
-		}
-		else if (racer.Rank >= _racerCount)
-		{
-			item = roll < 28 ? PowerUpType.StarPower : roll < 52 ? PowerUpType.LightningBolt : roll < 78 ? PowerUpType.RedShell : PowerUpType.TurboMushroom;
-		}
-		else
-		{
-			item = roll < 25 ? PowerUpType.TurboMushroom :
-				roll < 50 ? PowerUpType.GreenShell :
-				roll < 72 ? PowerUpType.RedShell :
-				roll < 88 ? PowerUpType.SpikeTrap :
-				PowerUpType.StarPower;
-		}
-
-		racer.HeldItem = item;
-		_api.SetAbilityState(racer.Unit, AbilityIds.UsePowerup, false, false);
-
-		string label = FormatPowerUpName(item);
-		_api.CreateFloatingText($"+{label}", racer.Position + new Vector3(0f, 2.4f, 0f), new Vector3(1.0f, 0.9f, 0.25f), 1.3f);
-
-		if (!racer.IsComputer)
-		{
-			_api.GetPlayer(racer.PlayerIndex).SendMessage($"Item collected: [{label}] — Press [W] to use!");
-		}
-	}
-
-	private void ActivateHeldPowerUp(RacerState racer)
-	{
-		PowerUpType item = racer.HeldItem;
-		if (item == PowerUpType.None) return;
-
-		racer.HeldItem = PowerUpType.None;
-		_api.SetAbilityState(racer.Unit, AbilityIds.UsePowerup, true, false);
-
-		switch (item)
-		{
-			case PowerUpType.TurboMushroom:
-				TriggerBoost(racer, 2.2f, "MUSHROOM BOOST!");
-				break;
-
-			case PowerUpType.GreenShell:
-				LaunchShell(racer, isHoming: false);
-				break;
-
-			case PowerUpType.RedShell:
-				LaunchShell(racer, isHoming: true);
-				break;
-
-			case PowerUpType.SpikeTrap:
-				DropHazardBehind(racer);
-				break;
-
-			case PowerUpType.LightningBolt:
-				CastLightningShock(racer);
-				break;
-
-			case PowerUpType.StarPower:
-				racer.StarTimer = 4.5f;
-				racer.SpinOutTimer = 0f;
-				racer.VisualSpinOffset = 0f;
-				racer.ShockedTimer = 0f;
-				_api.CreateFloatingText("STAR POWER!", racer.Position + new Vector3(0f, 2.8f, 0f), new Vector3(1.0f, 0.95f, 0.2f), 1.6f);
-				_api.BroadcastMessage($"{racer.ColoredName} activated Star Power!");
-				break;
-		}
-	}
-
-	private void LaunchShell(RacerState racer, bool isHoming)
-	{
-		for (int i = 0; i < MaxProjectiles; i++)
-		{
-			ShellProjectileSlot slot = _projectiles[i];
-			if (slot.Active) continue;
-
-			float spawnX = racer.Position.X + MathF.Sin(racer.HeadingRadians) * 2.2f;
-			float spawnZ = racer.Position.Z + MathF.Cos(racer.HeadingRadians) * 2.2f;
-			UnitId proj = _api.SpawnUnitForPlayer(UnitIds.ShellProjectile, new Vector2(spawnX, spawnZ), _neutralSlot, false, true);
-			if (proj.IsValid)
-			{
-				proj.CommandsFrozen = true;
-				proj.Invulnerable = true;
-				proj.HideHealthAndManaBars = true;
-				_api.SetUnitColor(proj, isHoming ? new Vector3(1.0f, 0.25f, 0.2f) : new Vector3(0.2f, 1.0f, 0.35f));
-			}
-
-			slot.Active = true;
-			slot.Unit = proj;
-			slot.Position = new Vector3(spawnX, _api.GetTerrainHeight(spawnX, spawnZ), spawnZ);
-			slot.HeadingRadians = racer.HeadingRadians;
-			slot.Speed = isHoming ? 32.0f : 34.0f;
-			slot.OwnerPlayerIndex = racer.PlayerIndex;
-			slot.IsHoming = isHoming;
-			slot.BouncesRemaining = isHoming ? 1 : 3;
-			slot.GraceTimer = 0.2f;
-			slot.RemainingLifetime = 5.0f;
-			return;
-		}
-	}
-
-	private void DropHazardBehind(RacerState racer)
-	{
-		for (int i = 0; i < MaxHazards; i++)
-		{
-			HazardSlot slot = _hazards[i];
-			if (slot.Active) continue;
-
-			float dropX = racer.Position.X - MathF.Sin(racer.HeadingRadians) * 2.4f;
-			float dropZ = racer.Position.Z - MathF.Cos(racer.HeadingRadians) * 2.4f;
-			UnitId hazardUnit = _api.SpawnUnitForPlayer(UnitIds.TrackHazard, new Vector2(dropX, dropZ), _neutralSlot, false, true);
-			if (hazardUnit.IsValid)
-			{
-				hazardUnit.CommandsFrozen = true;
-				hazardUnit.Invulnerable = true;
-				hazardUnit.HideHealthAndManaBars = true;
-			}
-
-			slot.Active = true;
-			slot.Unit = hazardUnit;
-			slot.Position = new Vector3(dropX, _api.GetTerrainHeight(dropX, dropZ), dropZ);
-			slot.OwnerPlayerIndex = racer.PlayerIndex;
-			slot.GraceTimer = 0.7f;
-			slot.RemainingLifetime = 25.0f;
-			return;
-		}
-	}
-
-	private void CastLightningShock(RacerState caster)
-	{
-		_api.BroadcastMessage($"{caster.ColoredName} unleashed LIGHTNING SHOCK!");
-		for (int i = 0; i < _racerCount; i++)
-		{
-			RacerState rival = _racers[i];
-			if (!rival.Active || rival.PlayerIndex == caster.PlayerIndex || rival.StarTimer > 0f) continue;
-
-			rival.ShockedTimer = 2.0f;
-			SpinOutRacer(rival, "ZAP!");
-			_api.SpawnVisualEffect("lightning", rival.Position, 1.2f);
-			if (!rival.IsComputer)
-			{
-				_api.ShakePlayerCamera(rival.PlayerIndex, 0.9f, 0.45f);
-			}
-		}
-	}
-
-	private void UpdateHazards(float delta)
-	{
-		for (int i = 0; i < MaxHazards; i++)
-		{
-			HazardSlot slot = _hazards[i];
-			if (!slot.Active) continue;
-
-			slot.RemainingLifetime -= delta;
-			if (slot.GraceTimer > 0f) slot.GraceTimer -= delta;
-
-			if (slot.RemainingLifetime <= 0f)
-			{
-				ClearHazard(slot);
-				continue;
-			}
-
-			for (int r = 0; r < _racerCount; r++)
-			{
-				RacerState racer = _racers[r];
-				if (!racer.Active || !racer.Unit.IsValid) continue;
-				if (slot.GraceTimer > 0f && racer.PlayerIndex == slot.OwnerPlayerIndex) continue;
-
-				float dx = racer.Position.X - slot.Position.X;
-				float dz = racer.Position.Z - slot.Position.Z;
-				if (dx * dx + dz * dz > 1.9f * 1.9f) continue;
-
-				if (racer.StarTimer <= 0f)
-				{
-					SpinOutRacer(racer, "TRAPPED!");
-				}
-				ClearHazard(slot);
-				break;
-			}
-		}
-	}
-
-	private void UpdateProjectiles(float delta)
-	{
-		for (int i = 0; i < MaxProjectiles; i++)
-		{
-			ShellProjectileSlot slot = _projectiles[i];
-			if (!slot.Active) continue;
-
-			slot.RemainingLifetime -= delta;
-			if (slot.GraceTimer > 0f) slot.GraceTimer -= delta;
-
-			if (slot.RemainingLifetime <= 0f)
-			{
-				ClearProjectile(slot);
-				continue;
-			}
-
-			if (slot.IsHoming)
-			{
-				RacerState? target = FindClosestRacer(slot.Position, slot.OwnerPlayerIndex);
-				if (target != null)
-				{
-					float desired = MathF.Atan2(target.Position.X - slot.Position.X, target.Position.Z - slot.Position.Z);
-					float diff = WrapAngle(desired - slot.HeadingRadians);
-					float maxTurn = 4.2f * delta;
-					slot.HeadingRadians = WrapAngle(slot.HeadingRadians + Math.Clamp(diff, -maxTurn, maxTurn));
-				}
-			}
-
-			float fx = MathF.Sin(slot.HeadingRadians);
-			float fz = MathF.Cos(slot.HeadingRadians);
-			float nextX = slot.Position.X + fx * slot.Speed * delta;
-			float nextZ = slot.Position.Z + fz * slot.Speed * delta;
-
-			if (!_api.IsPointPassable(nextX, nextZ, PathingFlags.Ground))
-			{
-				if (slot.BouncesRemaining <= 0)
-				{
-					ClearProjectile(slot);
-					continue;
-				}
-				slot.BouncesRemaining--;
-
-				bool bounceX = !_api.IsPointPassable(nextX, slot.Position.Z, PathingFlags.Ground);
-				if (bounceX)
-				{
-					fx = -fx;
-					nextX = slot.Position.X;
-				}
-				else
-				{
-					fz = -fz;
-					nextZ = slot.Position.Z;
-				}
-				slot.HeadingRadians = MathF.Atan2(fx, fz);
-			}
-
-			slot.Position = new Vector3(nextX, _api.GetTerrainHeight(nextX, nextZ), nextZ);
-			if (slot.Unit.IsValid)
-			{
-				_api.TeleportUnit(slot.Unit, slot.Position);
-				_api.SetUnitFacing(slot.Unit, WrapAngle(slot.HeadingRadians));
-			}
-
-			for (int r = 0; r < _racerCount; r++)
-			{
-				RacerState racer = _racers[r];
-				if (!racer.Active || !racer.Unit.IsValid) continue;
-				if (slot.GraceTimer > 0f && racer.PlayerIndex == slot.OwnerPlayerIndex) continue;
-
-				float dx = racer.Position.X - slot.Position.X;
-				float dz = racer.Position.Z - slot.Position.Z;
-				if (dx * dx + dz * dz > 2.1f * 2.1f) continue;
-
-				if (racer.StarTimer <= 0f)
-				{
-					SpinOutRacer(racer, "SHELL HIT!");
-				}
-				ClearProjectile(slot);
-				break;
-			}
-		}
-	}
-
-	private void ClearHazard(HazardSlot slot)
-	{
-		if (slot.Unit.IsValid)
-		{
-			_api.SpawnExpandingBurstSphere(slot.Position, 2.5f, 10f, 0.3f, new Vector3(1.0f, 0.5f, 0.1f));
-			_api.DestroyUnit(slot.Unit, false, false);
-		}
-		slot.Unit = UnitId.Invalid;
-		slot.Active = false;
-	}
-
-	private void ClearProjectile(ShellProjectileSlot slot)
-	{
-		if (slot.Unit.IsValid)
-		{
-			_api.SpawnExpandingBurstSphere(slot.Position, 2.8f, 12f, 0.3f, slot.IsHoming ? new Vector3(1.0f, 0.25f, 0.2f) : new Vector3(0.2f, 1.0f, 0.35f));
-			_api.DestroyUnit(slot.Unit, false, false);
-		}
-		slot.Unit = UnitId.Invalid;
-		slot.Active = false;
-	}
-
-	private void TriggerBoost(RacerState racer, float duration, string label)
-	{
-		if (racer.SpinOutTimer > 0f) return;
-		racer.BoostTimer = MathF.Max(racer.BoostTimer, duration);
-		racer.Speed = MathF.Max(racer.Speed, TurboMaxSpeed * 0.9f);
-		_api.CreateFloatingText(label, racer.Position + new Vector3(0f, 2.4f, 0f), new Vector3(1.0f, 0.65f, 0.15f), 1.0f);
-		_api.SpawnExpandingGroundRing(racer.Position, 4.5f, 14f, 0.35f, new Vector3(1.0f, 0.55f, 0.1f));
-	}
-
-	private void SpinOutRacer(RacerState racer, string reason)
-	{
-		if (racer.SpinOutTimer > 0f) return;
-		racer.SpinOutTimer = 1.05f;
-		racer.BoostTimer = 0f;
-		racer.DriftTimer = 0f;
-		racer.PendingMiniTurbo = false;
-		_api.CreateFloatingText(reason, racer.Position + new Vector3(0f, 2.6f, 0f), new Vector3(1.0f, 0.25f, 0.25f), 1.2f);
-		if (!racer.IsComputer)
-		{
-			_api.ShakePlayerCamera(racer.PlayerIndex, 0.7f, 0.35f);
-		}
-	}
-
-	private void RecoverRacerToTrack(RacerState racer)
-	{
-		int wpIndex = FindClosestWaypointIndex(racer.Position);
-		Vector2 wp = _waypoints[wpIndex];
-		Vector2 nextWp = _waypoints[(wpIndex + 1) % WaypointCount];
-
-		racer.Position = new Vector3(wp.X, _api.GetTerrainHeight(wp.X, wp.Y), wp.Y);
-		racer.HeadingRadians = MathF.Atan2(nextWp.X - wp.X, nextWp.Y - wp.Y);
-		racer.Speed = 6.0f;
-		racer.HasSteerTarget = false;
-		_api.TeleportUnit(racer.Unit, racer.Position);
-		_api.SetUnitFacing(racer.Unit, racer.HeadingRadians);
-		_api.CreateFloatingText("RECOVER!", racer.Position + new Vector3(0f, 2.3f, 0f), new Vector3(0.4f, 0.9f, 1.0f), 1.0f);
-	}
-
-	private void UpdateRankings()
-	{
-		for (int i = 0; i < _racerCount; i++) _rankedIndices[i] = i;
-
-		for (int i = 0; i < _racerCount - 1; i++)
-		{
-			for (int j = i + 1; j < _racerCount; j++)
-			{
-				if (_racers[_rankedIndices[j]].RaceScore > _racers[_rankedIndices[i]].RaceScore)
-				{
-					int tmp = _rankedIndices[i];
-					_rankedIndices[i] = _rankedIndices[j];
-					_rankedIndices[j] = tmp;
-				}
-			}
-		}
-
-		for (int rank = 0; rank < _racerCount; rank++)
-		{
-			_racers[_rankedIndices[rank]].Rank = rank + 1;
-		}
-	}
-
-	private void PublishLeaderboard()
-	{
-		for (int rank = 0; rank < _racerCount; rank++)
-		{
-			RacerState racer = _racers[_rankedIndices[rank]];
-			string lapText = racer.Finished ? $"FIN ({racer.FinishTime:F1}s)" : $"Lap {racer.Lap}/{TotalLaps}";
-			string itemText = racer.HeldItem == PowerUpType.None ? string.Empty : $" | [{FormatPowerUpName(racer.HeldItem)}]";
-			_api.SetLeaderboardValue($"#{rank + 1}", $"{racer.ColoredName} — {lapText}{itemText}");
-		}
-	}
-
-	private void FinalizeMatchOutcome()
-	{
-		if (_raceEnded) return;
-		_raceEnded = true;
-
-		_api.SetSummaryTableHeaders("Racer", "Rank", "Lap", "Status");
-		for (int rank = 0; rank < _racerCount; rank++)
-		{
-			RacerState racer = _racers[_rankedIndices[rank]];
-			string status = racer.Finished ? $"{racer.FinishTime:F1}s" : $"Lap {racer.Lap}/{TotalLaps}";
-			_api.SetSummaryTableRow(racer.ColoredName, $"#{rank + 1}", $"{Math.Min(racer.Lap, TotalLaps)}/{TotalLaps}", status);
-		}
-		_api.ShowSummaryTable("Chariot Racer Results", true);
-
-		if (_winnerRacerIndex < 0) return;
-
-		RacerState winner = _racers[_winnerRacerIndex];
-		_api.TriggerPlayerVictory(winner.PlayerIndex);
-		for (int i = 0; i < _racerCount; i++)
-		{
-			if (i == _winnerRacerIndex) continue;
-			_api.TriggerPlayerDefeat(_racers[i].PlayerIndex, $"{winner.DisplayName} won the race!");
-		}
-	}
-
-	private bool IsOnRoad(float wx, float wz)
-	{
-		float cx = Math.Clamp(wx, -40.0f, 40.0f);
-		float dx = wx - cx;
-		float distFromSpine = MathF.Sqrt(dx * dx + wz * wz);
-		return MathF.Abs(distFromSpine - 48.0f) <= TrackHalfWidth;
-	}
-
-	private RacerState? FindClosestRacer(Vector3 origin, int excludedPlayerIndex)
-	{
-		RacerState? best = null;
-		float bestDistSq = 48.0f * 48.0f;
-
-		for (int i = 0; i < _racerCount; i++)
-		{
-			RacerState candidate = _racers[i];
-			if (!candidate.Active || candidate.PlayerIndex == excludedPlayerIndex) continue;
-
-			float dx = candidate.Position.X - origin.X;
-			float dz = candidate.Position.Z - origin.Z;
-			float dSq = dx * dx + dz * dz;
-			if (dSq < bestDistSq)
-			{
-				bestDistSq = dSq;
-				best = candidate;
-			}
-		}
-		return best;
-	}
-
-	private int FindClosestWaypointIndex(Vector3 pos)
-	{
-		float bestDistSq = float.MaxValue;
-		int bestIdx = 0;
-		for (int i = 0; i < WaypointCount; i++)
-		{
-			float dx = pos.X - _waypoints[i].X;
-			float dz = pos.Z - _waypoints[i].Y;
-			float dSq = dx * dx + dz * dz;
-			if (dSq < bestDistSq)
-			{
-				bestDistSq = dSq;
-				bestIdx = i;
-			}
-		}
-		return bestIdx;
-	}
-
-	private RacerState? FindRacerByUnit(UnitId unit)
-	{
-		for (int i = 0; i < _racerCount; i++)
-		{
-			if (_racers[i].Unit.Value == unit.Value) return _racers[i];
-		}
-		return null;
-	}
-
-	private RacerState? FindRacerByPlayer(int playerIndex)
-	{
-		for (int i = 0; i < _racerCount; i++)
-		{
-			if (_racers[i].PlayerIndex == playerIndex) return _racers[i];
-		}
-		return null;
-	}
-
-	private int FindRacerIndex(RacerState target)
-	{
-		for (int i = 0; i < _racerCount; i++)
-		{
-			if (ReferenceEquals(_racers[i], target)) return i;
-		}
-		return -1;
-	}
-
-	private static float WrapAngle(float radians)
-	{
-		while (radians > MathF.PI) radians -= MathF.PI * 2.0f;
-		while (radians < -MathF.PI) radians += MathF.PI * 2.0f;
-		return radians;
-	}
-
-	private static string FormatPowerUpName(PowerUpType item) => item switch
-	{
-		PowerUpType.TurboMushroom => "Mushroom",
-		PowerUpType.GreenShell => "Green Shell",
-		PowerUpType.RedShell => "Red Shell",
-		PowerUpType.SpikeTrap => "Spike Trap",
-		PowerUpType.LightningBolt => "Lightning",
-		PowerUpType.StarPower => "Star Power",
-		_ => "None"
-	};
+    private static readonly int[] LapOptions = { 1, 2, 3, 5 };
+    private int lapOption = 2;
+    private int Laps => LapOptions[lapOption];
+    private const string PickLaps = "ability/garage_laps", PickCar = "ability/garage_car", StartRace = "ability/garage_start";
+    private static readonly string[] Cars = { UnitIds.ChariotRacer, "unit/aguja", "unit/mastodonte" };
+    private sealed record CarProfile(string Name, int Strength, int Agility, int Armor);
+    private static readonly CarProfile[] Profiles = {
+        new("Ember", 3, 3, 3), new("Needle", 2, 4, 3), new("Mastodon", 3, 2, 4)
+    };
+    private bool garage;
+    private float garageTime;
+    private const float LaneWidth = 5f;
+    private const float RoadEdge = 1.5f * LaneWidth;
+    private const float ShoulderEdge = RoadEdge + 3.75f;
+    private const float PickupRadius = 2f;
+    private const float PickupRadiusSq = PickupRadius * PickupRadius;
+    private const float CrystalPickupCooldown = 0.75f;
+    private const int SamplesPerBend = 12;
+    private const float CruiseSpeed = 20.5f;
+    private const float BoostSpeed = 32.5f;
+    private const float LaunchSpeed = 21f;
+    private const float GateLookAhead = 31f;
+    private const float GapWidth = 8;
+    private const float DraftSeconds = 1.5f;
+    private const float BumperSpacing = 1.45f;
+    private const string CrystalAbility = AbilityIds.Holylight;
+    private const string RepairAbility = "ability/coin_repair";
+    private const int RepairCost = 3;
+    private enum Power { None, Grip, Shield, FrostBolt, Disruptor, Shockwave, Blackout, Mine, Winterlock }
+    private const int MineCharges = 4;
+    private const float FreezeSeconds = 5;
+    private float nextWinterlock;
+    private static readonly (Power Item, int First, int Last)[] CrystalOdds = {
+        (Power.Grip, 30, 6), (Power.Shield, 30, 9), (Power.FrostBolt, 8, 10),
+        (Power.Disruptor, 8, 10), (Power.Shockwave, 3, 18), (Power.Blackout, 3, 15),
+        (Power.Mine, 18, 7), (Power.Winterlock, 0, 25)
+    };
+    private sealed record Part(string Ability, string Name);
+    private static readonly Part Stock = new("", "Stock");
+    private static readonly Part Axle = new("ability/scout_axle", "Scout Axle");
+    private static readonly Part Plating = new("ability/stoneguard_plating", "Stoneguard Plating");
+    private static readonly Part Suspension = new("ability/reinforced_suspension", "Reinforced Suspension");
+    private static readonly Part[] Workshop = { Axle, Plating, Suspension };
+    private sealed class Pickup
+    {
+        public Vector3 Position;
+        public UnitId Model;
+        public bool IsCoin;
+        public float Facing;
+        public float RespawnAt;
+    }
+    private static readonly Vector3 Cyan = new(0.15f, 0.95f, 1);
+    private static readonly Vector3 Amber = new(1, 0.46f, 0.12f);
+
+    private sealed class Racer
+    {
+        public UnitId Unit;
+        public int Seat, Lane, NextGate;
+        public bool Computer, Charged = true;
+        public float Distance, Offset, Speed, Boost, Drag, Finish = float.PositiveInfinity;
+        public int PlannedGate = -1;
+        public int AnnouncedGate = -1;
+        public Racer? Ahead;
+        public float Gap, Draft, DecisionDelay, LapStart, BestLap = float.PositiveInfinity;
+        public float FrameDistance, FrameOffset, FrameSpeed;
+        public bool FrameFinished;
+        public bool LaunchAttempted, LaunchReady, StartedLap;
+        public float Runout;
+        public bool LeftHeld, RightHeld;
+        public bool Withdrawn;
+        public float Heading, TravelHeading, YawRate, Steering, RearSlip;
+        public Part Installed = Stock;
+        public CarProfile Profile => Profiles[Car];
+        public float AccelerationScale => (1 + 0.05f * (Profile.Strength - 3)) *
+            (Installed == Axle ? 0.95f : Installed == Plating ? 0.94f : 1);
+        public float RecoveryTime => Math.Max(0.90f, (1 - 0.05f * (Profile.Agility - 3)) *
+            (Installed == Axle ? 0.92f : 1));
+        public float ImpactTime => Math.Max(0.75f, (1 - 0.10f * (Profile.Armor - 3)) *
+            (Installed == Plating ? 0.80f : 1));
+        public float LandingSlip;
+        public int Integrity = 100, Coins;
+        public float EngineSpeedScale => 0.12f + 0.88f * (Integrity / 100f);
+        public bool GarageInputReceived;
+        public Power StoredPower;
+        public int Charges;
+        public float FrozenUntil, NextBotMine, NextCrystalAt, NextPowerHint;
+        public Vector3 WorldPosition;
+        public Vector3 PreviousWorldPosition;
+        public float GripUntil, ShieldUntil, JamUntil;
+        public Racer? Target;
+        public float Checkpoint, JumpLip, FlightTime, FlightHeight, TakeoffHeight, AirForward, AirSide;
+        public bool Flying, OnLaunchPad;
+        public string DriveAnimation = "";
+        public int CompletedLaps, Car;
+        public string Name = "";
+    }
+
+    private readonly record struct Gate(float Distance, int Lane);
+    private readonly List<Racer> racers = new();
+    private readonly List<Vector2> road = new();
+    private readonly List<float> lengths = new();
+    private readonly List<Vector2> normals = new();
+    private readonly List<Gate> gates = new();
+    private readonly List<float> waypoints = new();
+    private readonly List<float> waypointHeights = new();
+    private readonly List<float> jumpLips = new();
+    private readonly List<(float Start, int Side)> cliffEdges = new();
+    private readonly record struct Mine(Vector3 Position, int Owner, float Expires, int Sign);
+    private readonly List<Mine> mines = new();
+    private readonly List<Pickup> pickups = new();
+    private const string BoardId = "race";
+    private IGameAPI game = null!;
+    private float Length => lengths[^1];
+    private float clock, nextBoard;
+    private int countdownDigit, startSign;
+    private bool ended;
+    private float podiumUntil;
+
+    public void Initialize(IGameAPI api)
+    {
+        game = api;
+        RegisterInstructions(game);
+        game.DisableShroud();
+        game.SetDayNightCycleEnabled(false);
+        game.SetTimeOfDay(15);
+        BuildRoad();
+        if (road.Count == 0)
+        {
+            game.BroadcastMessage("The circuit requires at least four consecutive regions starting at waypoint_01.");
+            ended = true;
+            return;
+        }
+
+        for (int seat = 1; seat <= 8; seat++)
+            if (game.GetPlayer(seat).IsActive)
+                AddRacer(seat, IsComputer(seat));
+
+        game.OnSpellCast += OnAbility;
+        game.OnPlayerLeft += seat =>
+        {
+            var racer = racers.Find(r => r.Seat == seat);
+            if (racer == null || racer.Withdrawn || float.IsFinite(racer.Finish)) return;
+            racer.Withdrawn = true;
+            ReleaseDriver(racer);
+            game.DestroyUnit(racer.Unit, false, false);
+            if (garage) RefreshGarage();
+        };
+        clock = -5;
+        garage = Director() != null;
+        PlaceRacePickups();
+        if (garage) RefreshGarage();
+        else OpenRace();
+    }
+
+    private static unsafe bool IsComputer(int seat) =>
+        EcsSharedMemory.GetComponent<ScriptPlayer>(ComponentIds.ScriptPlayer, seat)->IsComputer;
+
+    // The editor regions define the racing line. waypoint_01 is the finish.
+    private void BuildRoad()
+    {
+        var nodes = new List<Vector2>();
+        for (int i = 1; game.TryGetCoordinate($"waypoint_{i:00}", out var region); i++)
+        {
+            var p = (region.Min + region.Max) * 0.5f;
+            nodes.Add(new(p.X, p.Z));
+        }
+        if (nodes.Count < 4) return;
+        int n = nodes.Count;
+        float distance = 0;
+        for (int i = 0; i < n; i++)
+        {
+            Vector2 a = nodes[(i + n - 1) % n], b = nodes[i];
+            Vector2 c = nodes[(i + 1) % n], d = nodes[(i + 2) % n];
+            for (int j = 0; j < SamplesPerBend; j++)
+            {
+                float t = (float)j / SamplesPerBend;
+                Vector2 p = 0.5f * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
+                if (road.Count > 0)
+                {
+                    float step = Vector2.Distance(road[^1], p);
+                    if (step < 0.001f) continue;
+                    distance += step;
+                }
+                road.Add(p);
+                lengths.Add(distance);
+                if (j == 0)
+                {
+                    waypoints.Add(distance);
+                    waypointHeights.Add(game.GetTerrainHeight(p.X, p.Y));
+                    if (game.TryGetCoordinate($"jump_{i + 1:00}", out _)) jumpLips.Add(distance + 14);
+                    if (game.TryGetCoordinate($"right_cliff_{i + 1:00}", out _)) cliffEdges.Add((distance, 1));
+                    if (game.TryGetCoordinate($"left_cliff_{i + 1:00}", out _)) cliffEdges.Add((distance, -1));
+                }
+                if (j == 0 && i % 3 == 2)
+                    gates.Add(new(distance, (i / 3 + 2) % 3 - 1));
+            }
+        }
+        if (road.Count < 4) { road.Clear(); return; }
+        lengths.Add(distance + Vector2.Distance(road[^1], road[0]));
+        road.Add(road[0]);
+        for (int i = 0; i < road.Count - 1; i++)
+        {
+            Vector2 tangent = Vector2.Normalize(road[i + 1] - road[(i + road.Count - 2) % (road.Count - 1)]);
+            normals.Add(new(-tangent.Y, tangent.X));
+        }
+        normals.Add(normals[0]);
+        gates.Insert(0, new(22, -1)); // A choice of lanes on the opening straight.
+        Stripe(0, -RoadEdge, RoadEdge, Vector3.One, 0.5f);
+    }
+
+    private static int HazardLane(Gate g) => g.Lane == 1 ? -1 : g.Lane + 1;
+
+    private float GradeSpeedFactor(float distance)
+    {
+        float s = distance % Length;
+        if (s < 0) s += Length;
+        int from = waypoints.BinarySearch(s);
+        if (from < 0) from = ~from - 1;
+        int to = (from + 1) % waypoints.Count;
+        float span = (to == 0 ? Length : waypoints[to]) - waypoints[from];
+        float t = (s - waypoints[from]) / span;
+        // The terrain eases into each summit and valley along the racing line.
+        float grade = (waypointHeights[to] - waypointHeights[from]) / span * (6 * t * (1 - t));
+        return Math.Clamp(1 - 0.52f * grade, 0.82f, 1.18f);
+    }
+
+    private Vector2 Sample(float distance, float offset, out Vector2 forward)
+    {
+        float s = distance % Length;
+        if (s < 0) s += Length;
+        int i = lengths.BinarySearch(s);
+        if (i < 0) i = ~i - 1;
+        i = Math.Clamp(i, 0, road.Count - 2);
+        float t = (s - lengths[i]) / (lengths[i + 1] - lengths[i]);
+        Vector2 normal = Vector2.Normalize(Vector2.Lerp(normals[i], normals[i + 1], t));
+        forward = new(normal.Y, -normal.X);
+        return Vector2.Lerp(road[i], road[i + 1], t) + normal * offset;
+    }
+
+    private void Stripe(float distance, float left, float right, Vector3 color, float width) =>
+        game.DrawLineOnTerrain(Sample(distance, left, out _), Sample(distance, right, out _), color, 3600, width);
+
+    private void AddRacer(int seat, bool computer)
+    {
+        // Project the authored grid onto the approach straight, keeping its head start and lane.
+        Vector3 anchor = game.GetSpawnAnchor(seat);
+        Vector2 origin = Sample(0, 0, out var forward);
+        Vector2 delta = new Vector2(anchor.X, anchor.Z) - origin;
+        float offset = Vector2.Dot(delta, new(-forward.Y, forward.X));
+        var r = new Racer
+        {
+            Seat = seat,
+            Computer = computer,
+            Name = game.GetPlayerName(seat),
+            Lane = Math.Clamp((int)MathF.Round(offset / LaneWidth), -1, 1),
+            Distance = Math.Clamp(Vector2.Dot(delta, forward), -24, -1)
+        };
+        r.Offset = r.Lane * LaneWidth;
+        Vector2 start = Sample(r.Distance, r.Offset, out var startDirection);
+        r.Heading = MathF.Atan2(startDirection.X, startDirection.Y);
+        r.TravelHeading = r.Heading;
+        r.Unit = game.SpawnUnitForPlayer(Cars[0], start, seat, executeSpawnShader: false, bypassPopulation: true);
+        if (!r.Unit.IsValid) return;
+        racers.Add(r);
+        ConfigureCar(r);
+        game.SetPlayerGold(seat, 0);
+        game.SetPlayerWood(seat, 0);
+        game.SetPlayerStone(seat, 0);
+    }
+
+    private void ConfigureCar(Racer r)
+    {
+        r.Unit.Invulnerable = true;
+        game.SetUnitCommandsFrozen(r.Unit, true);
+        r.Unit.Speed = 0;
+        r.Unit.HideHealthAndManaBars = false;
+        game.SetUnitMaxHealth(r.Unit, 100);
+        game.SetUnitMaxMana(r.Unit, 100);
+        game.SetUnitManaRegen(r.Unit, 0);
+        game.SetUnitHealth(r.Unit, r.Integrity);
+        game.SetUnitMana(r.Unit, 0);
+        game.SetAbilityState(r.Unit, AbilityIds.SteerLeftStop, false, true);
+        game.SetAbilityState(r.Unit, AbilityIds.SteerRightStop, false, true);
+        game.SetAbilityState(r.Unit, CrystalAbility, true, false);
+        game.SetAbilityState(r.Unit, AbilityIds.Fireball, true, true);
+        Place(r);
+        game.SetUnitColor(r.Unit, Vector3.One);
+    }
+
+    private Racer? Director() => racers.Find(r => !r.Computer && !r.Withdrawn);
+
+    private void SetGarageControls(Racer r, bool open, bool director)
+    {
+        if (!r.Computer) game.GetPlayer(r.Seat).SetHudElementVisible(HudElement.ResourceBar, true);
+        foreach (var part in Workshop) game.SetAbilityState(r.Unit, part.Ability, !open, !open);
+        game.SetAbilityState(r.Unit, PickCar, !open, !open);
+        game.SetAbilityState(r.Unit, PickLaps, !open || !director, !open || !director);
+        game.SetAbilityState(r.Unit, StartRace, !open || !director, !open || !director);
+        game.SetAbilityState(r.Unit, AbilityIds.TurboBoost, open, open);
+        game.SetAbilityState(r.Unit, AbilityIds.SteerLeft, open, open);
+        game.SetAbilityState(r.Unit, AbilityIds.SteerRight, open, open);
+        game.SetAbilityState(r.Unit, CrystalAbility, true, open);
+        if (open)
+            game.SetAbilityState(r.Unit, RepairAbility, true, true);
+        else RefreshRepair(r);
+    }
+
+    private void RefreshGarage()
+    {
+        var director = Director();
+        if (director == null) { OpenRace(); return; }
+        foreach (var r in racers)
+        {
+            if (!r.Withdrawn && !r.Computer)
+            {
+                SetGarageControls(r, true, r == director);
+                BindDriver(r);
+            }
+        }
+        PublishGarageBoard(director);
+    }
+
+    /// <summary>
+    /// The garage panel: the director's settings above every racer's car and fitted parts. A board row can only be
+    /// appended, so the whole panel is rebuilt on each change instead of restating one racer's line.
+    /// </summary>
+    private void PublishGarageBoard(Racer director)
+    {
+        game.SetLeaderboardBoard(BoardId, "Garage", true);
+        game.ClearLeaderboardBoard(BoardId);
+        AddRow("Laps [Z]", $"{Laps}   ·   1 / 2 / 3 / 5");
+        AddRow("Start [C]", director.Name);
+        foreach (var r in racers)
+            AddRow($"P{r.Seat} · {r.Name} [X]", GarageLoadout(r));
+    }
+
+    private static string GarageLoadout(Racer r) =>
+        r.Withdrawn ? "Retired" :
+            $"{r.Profile.Name} · {r.Installed.Name}   STR {r.Profile.Strength}  AGI {r.Profile.Agility}  ARM {r.Profile.Armor}";
+
+    private void AddRow(string label, string value) =>
+        game.AddLeaderboardBoardRow(BoardId, -1, string.Empty, label, value);
+
+    private void FitPart(Racer r, Part selected)
+    {
+        r.Installed = r.Installed == selected ? Stock : selected;
+        if (Director() is { } director) PublishGarageBoard(director);
+    }
+
+    private void GarageAction(Racer r, string ability)
+    {
+        if (r.Computer || r.Withdrawn) return;
+        r.GarageInputReceived = true;
+        foreach (var part in Workshop)
+            if (part.Ability == ability) { FitPart(r, part); return; }
+        if (ability == PickCar)
+        {
+            int next = (r.Car + 1) % Cars.Length;
+            var pos = Sample(r.Distance, r.Offset, out _);
+            var replacement = game.SpawnUnitForPlayer(Cars[next], pos, r.Seat, false, true);
+            if (!replacement.IsValid) return;
+            var previous = r.Unit;
+            r.Unit = replacement;
+            r.GarageInputReceived = false;
+            r.Car = next;
+            r.DriveAnimation = "";
+            ConfigureCar(r);
+            SetGarageControls(r, true, r == Director());
+            game.DestroyUnit(previous, false, false);
+            BindDriver(r);
+            if (Director() is { } carDirector) PublishGarageBoard(carDirector);
+        }
+        else if (r == Director() && ability == PickLaps)
+        {
+            lapOption = (lapOption + 1) % LapOptions.Length;
+            PublishGarageBoard(r);
+        }
+        else if (r == Director() && ability == StartRace) OpenRace();
+    }
+
+    private void OpenRace()
+    {
+        garage = false;
+        clock = -5;
+        foreach (var r in racers)
+        {
+            if (r.Withdrawn) continue;
+            r.NextCrystalAt = 0;
+            r.NextPowerHint = 0;
+            r.Charged = true;
+            r.StoredPower = Power.None;
+            r.Charges = 0;
+            r.Target = null;
+            r.LeftHeld = r.RightHeld = false;
+            r.Boost = r.Draft = r.Drag = 0;
+            r.Flying = false;
+            r.LaunchAttempted = r.LaunchReady = false;
+            game.SetAbilityState(r.Unit, AbilityIds.Fireball, true, true);
+            game.SetPlayerGold(r.Seat, r.Coins);
+            SetGarageControls(r, false, false);
+            if (!r.Computer) BindDriver(r);
+        }
+        PublishBoard();
+    }
+
+    private void BindDriver(Racer r)
+    {
+        game.GetPlayer(r.Seat).SelectUnit(r.Unit);
+        game.SetPlayerCameraFollowUnit(r.Seat, r.Unit, garage ? 5 : 10, garage ? 2.4f : 4.6f,
+            garage ? -18 : -26, garage ? 130 : 0, true, 7, true);
+        game.BindPlayerKeyToAbility(r.Seat, r.Unit, "A", AbilityIds.SteerLeft, AbilityIds.SteerLeftStop);
+        game.BindPlayerKeyToAbility(r.Seat, r.Unit, "D", AbilityIds.SteerRight, AbilityIds.SteerRightStop);
+        if (!garage)
+        {
+            game.BindPlayerKeyToAbility(r.Seat, r.Unit, "Q", AbilityIds.TurboBoost, "");
+            game.BindPlayerKeyToAbility(r.Seat, r.Unit, "E", CrystalAbility, "");
+            game.BindPlayerKeyToAbility(r.Seat, r.Unit, "F", AbilityIds.Fireball, "");
+            game.BindPlayerKeyToAbility(r.Seat, r.Unit, "R", RepairAbility, "");
+        }
+    }
+
+    /// <summary>Gives back the keys this seat's driver holds, so a retired seat stops steering anyone.</summary>
+    private void ReleaseDriver(Racer r)
+    {
+        if (r.Computer) return;
+        game.ClearPlayerKeyBindings(r.Seat);
+    }
+
+    private void Place(Racer r)
+    {
+        Vector2 p = Sample(r.Distance + r.Runout, r.Offset, out var dir);
+        float height = r.Flying ? r.FlightHeight : game.GetTerrainHeight(p.X, p.Y);
+        r.WorldPosition = new(p.X, height, p.Y);
+        game.TeleportUnit(r.Unit, r.WorldPosition);
+        game.SetUnitFacing(r.Unit, r.Computer || float.IsFinite(r.Finish) ? MathF.Atan2(dir.X, dir.Y) : r.Heading);
+        string animation;
+        if (r.FrozenUntil > clock) animation = "Idle";
+        else if (r.Flying)
+            animation = r.FlightTime < (r.OnLaunchPad ? 8.2f : 1.5f) / 22 ? "Climb" : "Descend";
+        else if (r.Speed < 0.6f || float.IsFinite(r.Finish))
+            animation = "Idle";
+        else
+        {
+            Vector2 front = p + dir;
+            Vector2 rear = p - dir;
+            float rise = game.GetTerrainHeight(front.X, front.Y) - game.GetTerrainHeight(rear.X, rear.Y);
+            Sample(r.Distance + 1, 0, out var next);
+            float turn = r.Computer ? r.Speed * (dir.Y * next.X - dir.X * next.Y) : r.YawRate;
+            animation = rise > 0.32f ? "Climb" : rise < -0.32f ? "Descend" :
+                turn > 0.32f ? "LeanLeft" : turn < -0.32f ? "LeanRight" :
+                r.Boost > 0 || r.OnLaunchPad ? "Surge" : "Drive";
+        }
+        if (animation != r.DriveAnimation)
+        {
+            r.DriveAnimation = animation;
+            game.SetUnitAnimation(r.Unit, "Loop:" + animation);
+        }
+    }
+
+    private void OnAbility(UnitId unit, string ability, Vector3 target, UnitId targetUnit)
+    {
+        if (ended || podiumUntil > 0) return;
+        foreach (var r in racers)
+        {
+            if (r.Unit != unit || float.IsFinite(r.Finish)) continue;
+            if (garage) { GarageAction(r, ability); return; }
+            if (ability == AbilityIds.SteerLeft) r.LeftHeld = true;
+            if (ability == AbilityIds.SteerRight) r.RightHeld = true;
+            if (ability == AbilityIds.SteerLeftStop) r.LeftHeld = false;
+            if (ability == AbilityIds.SteerRightStop) r.RightHeld = false;
+            if (clock < 0)
+            {
+                if (ability == AbilityIds.TurboBoost && !r.LaunchAttempted)
+                {
+                    r.LaunchAttempted = true;
+                    r.LaunchReady = clock >= -0.65f;
+                    Notify(r, r.LaunchReady ? "Launch primed!" : "Too early", r.LaunchReady ? Cyan : Amber);
+                }
+                return;
+            }
+            if (ability == AbilityIds.TurboBoost) Boost(r);
+            if (ability == AbilityIds.Fireball) ChooseTarget(r);
+            if (ability == CrystalAbility) UsePower(r);
+            if (ability == RepairAbility) Repair(r);
+            break;
+        }
+    }
+
+    private void Boost(Racer r)
+    {
+        if (!r.Charged || r.Boost > 0 || r.JamUntil > clock || r.FrozenUntil > clock) return;
+        r.Charged = false;
+        game.SetAbilityState(r.Unit, AbilityIds.TurboBoost, true, false);
+        r.Boost = 2;
+        game.SpawnExpandingGroundRing(r.Unit.Position, 1, 5, 0.3f, Cyan);
+    }
+
+    private void Notify(Racer r, string key, Vector3 color)
+    {
+        if (!r.Computer) game.ShowPlayerFeedbackText(r.Seat, game.Translate(key, r.Seat), color);
+    }
+
+    private void PlaceRacePickups()
+    {
+        AddCrystalRow(10);
+        for (int i = 3; i < waypoints.Count; i += 6)
+            AddCrystalRow(waypoints[i]);
+
+        // Named waypoint numbers at bend apexes, away from launch pads and cliff edges.
+        int[] coinBends = { 3, 7, 9, 12, 15, 18, 21, 26, 30, 32, 36, 38, 43, 48 };
+        for (int i = 0; i < coinBends.Length; i++)
+        {
+            int index = coinBends[i] - 1;
+            if (index >= waypoints.Count) continue;
+            float apex = waypoints[index];
+            Sample(apex - 6, 0, out var entry);
+            Sample(apex + 6, 0, out var exit);
+            int inside = Math.Sign(entry.X * exit.Y - entry.Y * exit.X);
+            if (inside == 0) continue;
+            bool dirt = i % 2 == 1;
+            float edge = dirt ? RoadEdge + 2.5f : RoadEdge - 1;
+            int side = dirt ? -inside : inside;
+            for (int j = -1; j <= 1; j++)
+                AddPickup(apex + 5 * j, side * (edge - Math.Abs(j) * 0.4f), true);
+        }
+    }
+
+    private void AddCrystalRow(float distance)
+    {
+        const int crystalsPerRow = 5;
+        float spacing = 2 * RoadEdge / crystalsPerRow;
+        for (int i = 0; i < crystalsPerRow; i++)
+            AddPickup(distance, (i + 0.5f) * spacing - RoadEdge);
+    }
+
+    private void AddPickup(float distance, float offset, bool coin = false)
+    {
+        var p = Sample(distance, offset, out var forward);
+        var pickup = new Pickup
+        {
+            Position = new(p.X, game.GetTerrainHeight(p.X, p.Y), p.Y),
+            IsCoin = coin,
+            Facing = MathF.Atan2(forward.X, forward.Y)
+        };
+        SpawnPickup(pickup);
+        pickups.Add(pickup);
+    }
+
+    private void SpawnPickup(Pickup c)
+    {
+        string template = c.IsCoin ? "unit/race_coin" : UnitIds.PowerCrystal;
+        c.Model = game.SpawnUnitForPlayer(template, new Vector2(c.Position.X, c.Position.Z), 0, false, true);
+        if (c.Model.IsValid)
+        {
+            if (c.IsCoin) game.SetUnitFacing(c.Model, c.Facing);
+            c.Model.Invulnerable = true;
+            c.Model.HideHealthAndManaBars = true;
+            game.SetUnitCommandsFrozen(c.Model, true);
+        }
+    }
+
+    private static bool Racing(Racer r) => !r.Withdrawn && !float.IsFinite(r.Finish);
+    private static bool Directed(Power p) => p == Power.FrostBolt || p == Power.Disruptor;
+
+    private static float DistanceSqToSegment(Vector3 from, Vector3 to, Vector3 point)
+    {
+        float x = to.X - from.X;
+        float z = to.Z - from.Z;
+        float px = point.X - from.X;
+        float pz = point.Z - from.Z;
+        float lengthSq = x * x + z * z;
+        float t = lengthSq > 0.0001f ? Math.Clamp((px * x + pz * z) / lengthSq, 0, 1) : 0;
+        float dx = px - x * t;
+        float dz = pz - z * t;
+        return dx * dx + dz * dz;
+    }
+
+    private void UpdatePickups()
+    {
+        foreach (var c in pickups)
+        {
+            if (!c.Model.IsValid)
+            {
+                if (clock >= c.RespawnAt) SpawnPickup(c);
+                continue;
+            }
+            Racer? winner = null;
+            float closest = PickupRadiusSq;
+            foreach (var r in racers)
+            {
+                if (!Racing(r) || r.Flying) continue;
+                float distance = DistanceSqToSegment(r.PreviousWorldPosition, r.WorldPosition, c.Position);
+                if (!c.IsCoin && r.StoredPower != Power.None)
+                {
+                    if (distance < PickupRadiusSq) HintHeldPower(r);
+                    continue;
+                }
+                if (!c.IsCoin && r.NextCrystalAt > 0 && clock < r.NextCrystalAt) continue;
+                if (distance < closest || (winner != null && distance == closest && r.Seat < winner.Seat))
+                {
+                    closest = distance;
+                    winner = r;
+                }
+            }
+            if (winner == null) continue;
+            if (!c.IsCoin) winner.NextCrystalAt = clock + CrystalPickupCooldown;
+            game.DestroyUnit(c.Model, false, false);
+            c.Model = UnitId.Invalid;
+            c.RespawnAt = clock + 7;
+            if (c.IsCoin)
+            {
+                winner.Coins++;
+                game.SetPlayerGold(winner.Seat, winner.Coins);
+                RefreshRepair(winner);
+            }
+            else CollectPower(winner, c.Position);
+        }
+        for (int i = mines.Count - 1; i >= 0; i--)
+        {
+            var mine = mines[i];
+            var victim = clock < mine.Expires ? racers.Find(r => r.Seat != mine.Owner && Racing(r) && !r.Flying &&
+                Vector3.DistanceSquared(r.WorldPosition, mine.Position) <= 4) : null;
+            if (victim == null && clock < mine.Expires) continue;
+            if (victim != null) Hit(victim, Power.Mine);
+            game.DestroyStaticText(mine.Sign);
+            mines.RemoveAt(i);
+        }
+    }
+
+    private static string PowerName(Power power) => power switch
+    {
+        Power.Grip => "Rally tyres",
+        Power.Shield => "Ember shield",
+        Power.FrostBolt => "Frost bolt",
+        Power.Disruptor => "Disruptor dart",
+        Power.Shockwave => "Shockwave",
+        Power.Blackout => "Blackout",
+        Power.Mine => "Ember mines",
+        Power.Winterlock => "Winterlock",
+        _ => ""
+    };
+
+    private Power RollPower(Racer r)
+    {
+        int rivals = 0, ahead = 0;
+        foreach (var other in racers)
+        {
+            if (other == r || !Racing(other)) continue;
+            rivals++;
+            if (other.Distance > r.Distance || (other.Distance == r.Distance && other.Seat < r.Seat)) ahead++;
+        }
+        if (rivals == 0) return game.RandomInt(0, 1) == 0 ? Power.Grip : Power.Shield;
+        int roll = game.RandomInt(1, 100 * rivals);
+        foreach (var odds in CrystalOdds)
+        {
+            roll -= odds.First * (rivals - ahead) + odds.Last * ahead;
+            if (roll <= 0) return odds.Item;
+        }
+        throw new InvalidOperationException("Crystal odds must total 100 at each end of the field.");
+    }
+
+    private void HintHeldPower(Racer r)
+    {
+        if (r.Computer || clock < r.NextPowerHint) return;
+        r.NextPowerHint = clock + 3;
+        string name = game.Translate(PowerName(r.StoredPower), r.Seat);
+        string hint = Directed(r.StoredPower)
+            ? "Holding {0} — F to choose a rival, E to fire"
+            : "Holding {0} — press E to use it";
+        Notify(r, string.Format(hint, name), Amber);
+    }
+
+    private void CollectPower(Racer r, Vector3 position)
+    {
+        r.StoredPower = RollPower(r);
+        r.NextPowerHint = clock + 2;
+        r.Charges = r.StoredPower == Power.Mine ? MineCharges : 1;
+        r.Target = null;
+        game.SetAbilityState(r.Unit, CrystalAbility, false, false);
+        game.SetAbilityState(r.Unit, AbilityIds.Fireball, !Directed(r.StoredPower), !Directed(r.StoredPower));
+        game.SetUnitMana(r.Unit, 100);
+        string name = game.Translate(PowerName(r.StoredPower), r.Seat);
+        if (r.StoredPower == Power.Mine) name += " ×" + r.Charges;
+        game.CreateFloatingText(name, position, Cyan, 2);
+        game.SpawnExpandingGroundRing(position, 0.4f, 2, 0.3f, Cyan);
+        if (r.Computer) return;
+        string message = name + "  " + (Directed(r.StoredPower) ? game.Translate("F: choose rival; E: fire", r.Seat) : "[E]");
+        game.ShowPlayerFeedbackText(r.Seat, message, Cyan);
+        game.GetPlayer(r.Seat).SendMessage(message);
+    }
+
+    private void ChooseTarget(Racer r)
+    {
+        if (!Directed(r.StoredPower)) return;
+        int seat = r.Target?.Seat ?? r.Seat;
+        for (int step = 1; step <= 8; step++)
+        {
+            int next = (seat - 1 + step) % 8 + 1;
+            var target = racers.Find(o => o.Seat == next && o != r && Racing(o));
+            if (target == null) continue;
+            r.Target = target;
+            if (!r.Computer) game.ShowPlayerFeedbackText(r.Seat, "[E] → " + target.Name, Amber);
+            return;
+        }
+        r.Target = null;
+    }
+
+    private void Hit(Racer victim, Power power)
+    {
+        game.SpawnExpandingGroundRing(victim.WorldPosition, 0.5f, 3, 0.35f, Amber);
+        if (victim.ShieldUntil > clock) { Notify(victim, "Ember shield", Cyan); return; }
+        if (power == Power.Winterlock)
+        {
+            victim.FrozenUntil = clock + FreezeSeconds;
+            victim.Boost = 0;
+            Place(victim);
+        }
+        else if (power == Power.Disruptor || power == Power.Blackout)
+        {
+            victim.Boost = 0;
+            victim.JamUntil = Math.Max(victim.JamUntil, clock + (power == Power.Disruptor ? 5 : 2.5f));
+        }
+        else
+        {
+            float duration = power == Power.Mine ? 5 : (power == Power.FrostBolt ? 1.6f : 0.8f) * victim.ImpactTime;
+            victim.Drag = Math.Max(victim.Drag, duration);
+            victim.Boost = 0;
+        }
+        Notify(victim, PowerName(power), Amber);
+    }
+
+    private void DamageChassis(Racer r, int amount)
+    {
+        r.Integrity = Math.Max(0, r.Integrity - amount);
+        // Zero native HP destroys the unit. Keep it alive with a fraction that displays as zero.
+        game.SetUnitHealth(r.Unit, Math.Max(0.001f, r.Integrity));
+        RefreshRepair(r);
+    }
+
+    private void RefreshRepair(Racer r) =>
+        game.SetAbilityState(r.Unit, RepairAbility, r.Coins < RepairCost || r.Integrity == 100, false);
+
+    private void Repair(Racer r)
+    {
+        if (!Racing(r) || clock <= 0 || r.Coins < RepairCost || r.Integrity == 100) return;
+        r.Coins -= RepairCost;
+        r.Integrity = Math.Min(100, r.Integrity + 10);
+        game.SetPlayerGold(r.Seat, r.Coins);
+        game.SetUnitHealth(r.Unit, r.Integrity);
+        RefreshRepair(r);
+        Notify(r, "Chassis repaired", Cyan);
+    }
+
+    private void UsePower(Racer r)
+    {
+        var power = r.StoredPower;
+        if (power == Power.None || r.Flying || r.FrozenUntil > clock) return;
+        if (power == Power.Winterlock && clock < nextWinterlock)
+        {
+            if (!r.Computer) Notify(r, "Winterlock recharging", Cyan);
+            return;
+        }
+        if (Directed(power))
+        {
+            if (r.Computer && (r.Target == null || !Racing(r.Target))) ChooseTarget(r);
+            if (r.Target != null && Racing(r.Target))
+            {
+                var from = r.WorldPosition + Vector3.UnitY;
+                var to = r.Target.WorldPosition + Vector3.UnitY;
+                if (power == Power.Disruptor)
+                    game.SpawnProjectile("arrow", from, to, Math.Max(50, Vector3.Distance(from, to) * 8));
+                else
+                    game.SpawnChainBeam("lightning", new[] { from, to }, 0.4f, 1, 0.1f, 0.08f, Cyan);
+                Hit(r.Target, power);
+            }
+            else if (racers.Exists(o => o != r && Racing(o)))
+            {
+                Notify(r, "Choose a rival with F", Amber);
+                return;
+            }
+        }
+        else if (power == Power.Grip) r.GripUntil = clock + 4;
+        else if (power == Power.Shield)
+        {
+            r.Drag = 0;
+            r.JamUntil = 0;
+            r.ShieldUntil = clock + 6;
+        }
+        else if (power == Power.Mine)
+        {
+            if (r.Computer && clock < r.NextBotMine) return;
+            r.NextBotMine = clock + 1.25f;
+            Vector2 p = Sample(r.Distance - 1.8f, r.Offset, out _);
+            Vector3 position = new(p.X, game.GetTerrainHeight(p.X, p.Y), p.Y);
+            int sign = game.CreateStaticText("✹", position + 0.4f * Vector3.UnitY, Amber, 180);
+            mines.Add(new(position, r.Seat, clock + 14, sign));
+        }
+        else
+        {
+            if (power == Power.Winterlock) nextWinterlock = clock + FreezeSeconds + 3;
+            foreach (var other in racers)
+                if (other != r && Racing(other)) Hit(other, power);
+        }
+        Notify(r, PowerName(power), Cyan);
+        r.Charges--;
+        game.SetUnitMana(r.Unit, power == Power.Mine ? 100 * r.Charges / MineCharges : 0);
+        if (r.Charges > 0) return;
+        r.StoredPower = Power.None;
+        r.Target = null;
+        game.SetAbilityState(r.Unit, CrystalAbility, true, false);
+        game.SetAbilityState(r.Unit, AbilityIds.Fireball, true, true);
+    }
+
+    private void Recharge(Racer r, string message)
+    {
+        if (r.Charged) return;
+        r.Charged = true;
+        r.Draft = 0;
+        game.SetAbilityState(r.Unit, AbilityIds.TurboBoost, false, false);
+        Notify(r, message, Cyan);
+        if (!r.Computer) game.PlayPlayerClickSound(r.Seat);
+    }
+
+    public void Update(IGameAPI api, float delta)
+    {
+        if (ended || delta <= 0) return;
+        if (garage)
+        {
+            garageTime += delta;
+            if (garageTime >= 1)
+            {
+                garageTime = 0;
+                foreach (var r in racers)
+                    if (!r.Computer && !r.Withdrawn && !r.GarageInputReceived)
+                        BindDriver(r);
+            }
+            return;
+        }
+        float previous = clock;
+        clock += delta;
+        if (clock <= 0)
+        {
+            int digit = (int)MathF.Ceiling(-clock);
+            if (digit >= 1 && digit <= 5 && digit != countdownDigit)
+            {
+                countdownDigit = digit;
+                if (startSign == 0)
+                {
+                    Vector2 line = Sample(3, 0, out _);
+                    startSign = game.CreateStaticText(digit.ToString(), new(line.X, game.GetTerrainHeight(line.X, line.Y), line.Y), Amber, 260);
+                }
+                else game.SetStaticText(startSign, digit.ToString());
+                game.StartCountdownTimer(-clock, "Race Start");
+                foreach (var r in racers)
+                    if (!r.Withdrawn && !r.Computer)
+                    {
+                        if (digit == 5) BindDriver(r);
+                        game.ShowPlayerFeedbackText(r.Seat, digit.ToString(), Amber);
+                    }
+            }
+            return;
+        }
+        if (podiumUntil > 0)
+        {
+            foreach (var r in racers)
+                if (!r.Withdrawn) Park(r, delta);
+            if (clock >= podiumUntil)
+            {
+                ended = true;
+                game.TriggerPlayerVictory(racers[0].Seat);
+            }
+            return;
+        }
+        if (previous <= 0)
+        {
+            game.StopCountdownTimer();
+            if (startSign != 0) game.DestroyStaticText(startSign);
+            foreach (var r in racers)
+            {
+                if (!r.Withdrawn && !r.Computer) BindDriver(r);
+                if (r.LaunchReady || (r.Computer && game.RandomFloat(0, 1) < 0.35f))
+                    r.Speed = CruiseSpeed;
+                Notify(r, "Go!", Cyan);
+            }
+        }
+        delta = Math.Min(clock, delta);
+        // Snapshot all gaps before moving anyone, so changing the standings cannot change traffic.
+        foreach (var r in racers)
+        {
+            r.FrameDistance = r.Distance;
+            r.FrameOffset = r.Offset;
+            r.FrameSpeed = r.FrozenUntil > clock ? 0 : r.Speed;
+            r.FrameFinished = float.IsFinite(r.Finish) || r.Withdrawn;
+        }
+        foreach (var r in racers)
+        {
+            r.Gap = LaneGap(r, r.Offset, out r.Ahead);
+        }
+        foreach (var r in racers)
+        {
+            if (r.Withdrawn) continue;
+            r.PreviousWorldPosition = r.WorldPosition;
+            if (float.IsFinite(r.Finish)) Park(r, delta);
+            else Advance(r, delta);
+        }
+        UpdatePickups();
+
+        if (clock >= nextBoard)
+        {
+            nextBoard = clock + 0.4f;
+            PublishBoard();
+        }
+        if (!racers.TrueForAll(r => r.Withdrawn || float.IsFinite(r.Finish))) return;
+        if (!racers.Exists(r => float.IsFinite(r.Finish))) { ended = true; return; }
+        podiumUntil = clock + 5;
+        PublishBoard();
+        game.SetSummaryTableHeaders("Place", "Driver", "Time", "Best Lap");
+        for (int i = 0; i < racers.Count; i++)
+            game.SetSummaryTableRow($"{i + 1}", racers[i].Name, racers[i].Withdrawn ? "Retired" : RaceTime(racers[i].Finish),
+                float.IsFinite(racers[i].BestLap) ? RaceTime(racers[i].BestLap) : "—");
+        game.ShowSummaryTable("Ember Circuit", true);
+    }
+
+    private void Park(Racer r, float dt)
+    {
+        // Pull clear of the finish line, leaving room for the following racers.
+        float stall = 2 + 1.6f * ((r.Seat - 1) / 2);
+        float side = (RoadEdge + 1.4f) * (r.Seat % 2 == 0 ? 1 : -1);
+        if (r.Runout >= stall && r.Offset == side) return;
+        r.Runout = Math.Min(stall, r.Runout + 3 * dt);
+        r.Offset += Math.Clamp(side - r.Offset, -2 * dt, 2 * dt);
+        Place(r);
+    }
+
+    private float LaneGap(Racer r, float offset, out Racer? ahead)
+    {
+        ahead = null;
+        float nearest = float.PositiveInfinity;
+        foreach (var other in racers)
+        {
+            if (other == r || other.FrameFinished || Math.Abs(other.FrameOffset - offset) > 1.05f) continue;
+            float gap = (other.FrameDistance - r.FrameDistance) % Length;
+            if (gap < 0) gap += Length;
+            if (gap == 0 && other.Seat > r.Seat) continue;
+            if (gap >= nearest) continue;
+            nearest = gap;
+            ahead = other;
+        }
+        return nearest;
+    }
+
+    private void DriveComputer(Racer r, Gate gate, float toGate, float dt)
+    {
+        r.DecisionDelay -= dt;
+        if (toGate < GateLookAhead && r.PlannedGate != r.NextGate)
+        {
+            r.PlannedGate = r.NextGate;
+            // The three lane indices sum to zero.
+            int safe = -gate.Lane - HazardLane(gate);
+            r.Lane = !r.Charged || game.RandomFloat(0, 1) < 0.55f ? gate.Lane : safe;
+        }
+        // Stay in the wake until charged, then look for space on either side.
+        if (r.Charged && r.Gap < 3.8f && toGate > 4 && r.DecisionDelay <= 0 &&
+            Math.Abs(r.Offset - r.Lane * LaneWidth) < 0.25f)
+        {
+            int best = r.Lane;
+            float room = r.Gap;
+            for (int lane = -1; lane <= 1; lane++)
+            {
+                if (Math.Abs(lane - r.Lane) != 1 || (toGate < GateLookAhead && lane == HazardLane(gate))) continue;
+                float opening = LaneGap(r, lane * LaneWidth, out _);
+                if (opening > room + 1) { best = lane; room = opening; }
+            }
+            r.Lane = best;
+            r.DecisionDelay = 1.0f;
+        }
+        if (r.Charged && r.Gap > 4 && r.Drag <= 0 &&
+            (toGate < GateLookAhead || r.Distance > Laps * Length - CruiseSpeed || r.DecisionDelay > 0))
+            Boost(r);
+    }
+
+    private static string RaceTime(float seconds)
+    {
+        int ticks = (int)MathF.Round(seconds * 100);
+        return $"{ticks / 6000}:{ticks / 100 % 60:00}.{ticks % 100:00}";
+    }
+
+    private void Advance(Racer r, float dt)
+    {
+        if (r.FrozenUntil > clock || r.Flying)
+            r.Drag = Math.Max(0, r.Drag - dt);
+        if (r.FrozenUntil > clock) return;
+        if (r.Computer) UsePower(r);
+        if (r.Flying)
+        {
+            Fly(r, dt);
+            return;
+        }
+        int lap = r.CompletedLaps;
+        if (gates.Count > 0)
+        {
+            Gate gate = gates[r.NextGate % gates.Count];
+            float toGate = (r.NextGate / gates.Count) * Length + gate.Distance - r.Distance;
+            if (r.Computer) DriveComputer(r, gate, toGate, dt);
+            else if (toGate < GateLookAhead && r.AnnouncedGate != r.NextGate)
+            {
+                r.AnnouncedGate = r.NextGate;
+            }
+        }
+
+        bool drafting = r.Gap <= 6f && r.Speed > 3 && r.Distance > 0 && r.Drag <= 0 && r.Boost <= 0;
+        if (!r.Charged)
+        {
+            r.Draft = drafting ? r.Draft + dt : Math.Max(0, r.Draft - 2 * dt);
+            if (r.Draft >= DraftSeconds) Recharge(r, "Slipstream charged! Change lane and boost.");
+        }
+        float dirt = Math.Clamp((Math.Abs(r.Offset) - RoadEdge) / 0.8f, 0, 1);
+        bool boosting = r.Boost > 0;
+        float targetSpeed = r.Drag > 0 ? 3.8f : boosting ? BoostSpeed : drafting ? CruiseSpeed + 0.65f : CruiseSpeed;
+        if (r.Drag <= 0) targetSpeed *= GradeSpeedFactor(r.Distance);
+        if (r.LeftHeld && r.RightHeld) targetSpeed = Math.Min(4.5f, targetSpeed);
+        if (r.ShieldUntil <= clock) targetSpeed *= 1 - (r.Installed == Suspension ? 0.40f : 0.48f) * dirt;
+        // Tyres scrubbing sideways bleed speed. A straight exit preserves momentum.
+        float slip = MathF.IEEERemainder(r.Heading - r.TravelHeading, MathF.Tau);
+        targetSpeed *= 1 - 0.16f * MathF.Sin(slip) * MathF.Sin(slip);
+        float deceleration = r.LeftHeld && r.RightHeld ? 27 : 15;
+        float acceleration = (boosting ? 22 : 13) * r.AccelerationScale;
+        targetSpeed *= r.EngineSpeedScale;
+        r.Speed += Math.Clamp(targetSpeed - r.Speed, -deceleration * dt, acceleration * dt);
+        if (r.Ahead != null && r.Gap < BumperSpacing + Math.Max(0.6f, (r.Speed - r.Ahead.FrameSpeed) * dt))
+        {
+            float clearance = Math.Max(0, r.Gap - BumperSpacing);
+            r.Speed = Math.Min(r.Speed, r.Ahead.FrameSpeed + clearance * 2);
+        }
+        r.Boost = Math.Max(0, r.Boost - dt);
+        r.Drag = Math.Max(0, r.Drag - dt);
+        float previousDistance = r.Distance;
+        if (r.Computer)
+        {
+            foreach (float lip in jumpLips)
+            {
+                float ahead = (lip - r.Distance) % Length;
+                if (ahead < 0) ahead += Length;
+                if (ahead < 9 + Math.Max(CruiseSpeed, r.Speed) * 1.25f) r.Lane = 0;
+            }
+            r.Offset += Math.Clamp(r.Lane * LaneWidth - r.Offset, -5 * dt, 5 * dt);
+            r.Distance += r.Speed * dt;
+        }
+        else
+            Steer(r, dt, dirt, boosting, slip);
+        float progress = r.Distance - previousDistance;
+        float lapBase = MathF.Floor(r.Distance / Length) * Length;
+        foreach (float point in waypoints)
+            if (previousDistance < lapBase + point && r.Distance >= lapBase + point)
+                r.Checkpoint = lapBase + point;
+        foreach (var edge in cliffEdges)
+        {
+            float along = r.Distance - lapBase - edge.Start;
+            if (along < 0 || along > 26 || r.Offset * edge.Side < RoadEdge + 1.75f) continue;
+            var rim = Sample(r.Distance, edge.Side * RoadEdge, out _);
+            r.OnLaunchPad = false;
+            r.Flying = true;
+            r.FlightTime = 0;
+            r.TakeoffHeight = r.FlightHeight = game.GetTerrainHeight(rim.X, rim.Y);
+            r.AirForward = progress / dt;
+            r.AirSide = edge.Side * 3;
+            Place(r);
+            return;
+        }
+        foreach (float localLip in jumpLips)
+        {
+            float lip = lapBase + localLip;
+            if (r.Distance < lip - 8) continue;
+            if (r.Distance < lip && !r.OnLaunchPad && progress > 0 && Math.Abs(r.Offset) <= LaneWidth / 2 - 0.1f)
+            {
+                r.OnLaunchPad = true;
+                r.Speed = Math.Max(LaunchSpeed * r.EngineSpeedScale, r.Speed);
+                game.SpawnExpandingGroundRing(r.Unit.Position, 0.4f, 2, 0.3f, Cyan);
+            }
+            if (r.OnLaunchPad && r.Distance < lip && (Math.Abs(r.Offset) > LaneWidth / 2 || progress <= 0))
+                r.OnLaunchPad = false;
+            if (r.Distance >= lip && r.Distance < lip + GapWidth)
+            {
+                bool forward = previousDistance < lip;
+                r.OnLaunchPad &= forward;
+                r.JumpLip = lip;
+                r.FlightTime = 0;
+                var edge = Sample(forward ? lip - 2 : lip + GapWidth + 2, r.Offset, out var tangent);
+                r.TakeoffHeight = r.FlightHeight = game.GetTerrainHeight(edge.X, edge.Y);
+                float angle = r.Computer ? 0 : r.TravelHeading - MathF.Atan2(tangent.X, tangent.Y);
+                r.AirForward = forward ? Math.Max(0, MathF.Cos(angle)) * (r.OnLaunchPad ? Math.Max(16f, r.Speed) : r.Speed) : 0;
+                r.AirSide = -MathF.Sin(angle) * r.Speed;
+                r.Flying = true;
+                break;
+            }
+        }
+        if (gates.Count > 0)
+        {
+            Gate gate = gates[r.NextGate % gates.Count];
+            float center = (r.NextGate / gates.Count) * Length + gate.Distance;
+            if (previousDistance > center + 3.7f)
+                r.NextGate++;
+            else if (progress > 0 && !r.Flying && r.Distance >= center - 3.7f)
+            {
+                if (Math.Abs(r.Offset - gate.Lane * LaneWidth) <= 1.65f)
+                {
+                    Recharge(r, "Boost ready [Q]");
+                    r.Speed = Math.Max(r.Speed, (CruiseSpeed + 4) * r.EngineSpeedScale);
+                    game.SpawnExpandingGroundRing(r.Unit.Position, 0.4f, 2, 0.3f, Cyan);
+                    r.NextGate++;
+                }
+                else if (Math.Abs(r.Offset - HazardLane(gate) * LaneWidth) <= 1.65f)
+                {
+                    r.NextGate++;
+                    if (r.ShieldUntil <= clock)
+                    {
+                        r.Drag = Math.Max(r.Drag, 1.4f);
+                        r.Boost = 0;
+                        r.Draft = 0;
+                        Notify(r, "Hot coals", Amber);
+                    }
+                }
+            }
+        }
+        if (!r.StartedLap && previousDistance < 0 && r.Distance >= 0)
+        {
+            r.LapStart = clock - dt * r.Distance / progress;
+            r.StartedLap = true;
+        }
+        if (previousDistance < (lap + 1) * Length && r.Distance >= (lap + 1) * Length)
+        {
+            r.CompletedLaps++;
+            float crossing = clock - dt * (r.Distance - (lap + 1) * Length) / progress;
+            float split = crossing - r.LapStart;
+            r.BestLap = Math.Min(r.BestLap, split);
+            r.LapStart = crossing;
+            if (lap + 1 == Laps)
+            {
+                r.Finish = crossing;
+                r.Distance = Laps * Length;
+                Notify(r, "Finished!", Cyan);
+                game.SpawnExpandingGroundRing(r.Unit.Position, 0.5f, 3, 0.5f, Cyan);
+            }
+            else if (!r.Computer)
+            {
+                string key = lap + 2 == Laps ? "Final lap!   {0}" : "Lap {1}/{2}   {0}";
+                game.ShowPlayerFeedbackText(r.Seat,
+                    string.Format(game.Translate(key, r.Seat), RaceTime(split), lap + 2, Laps), Cyan);
+            }
+        }
+        Place(r);
+    }
+
+    private void Fly(Racer r, float dt)
+    {
+        r.FlightTime += dt;
+        r.Distance += r.AirForward * dt;
+        r.Offset = Math.Clamp(r.Offset + r.AirSide * dt, -ShoulderEdge, ShoulderEdge);
+        float lift = r.OnLaunchPad ? 8.2f : 1.5f;
+        r.FlightHeight = r.TakeoffHeight + r.FlightTime * (lift - 11 * r.FlightTime);
+        r.Boost = Math.Max(0, r.Boost - dt);
+        if (r.OnLaunchPad && r.Distance >= r.JumpLip + GapWidth && r.FlightTime > lift / 22)
+        {
+            Vector2 landing = Sample(r.Distance, r.Offset, out _);
+            float ground = game.GetTerrainHeight(landing.X, landing.Y);
+            if (r.FlightHeight >= ground - 0.6f && r.FlightHeight <= ground + 0.5f)
+            {
+                r.Flying = r.OnLaunchPad = false;
+                r.LandingSlip = Math.Clamp(Math.Abs(r.AirSide) / 9, 0, 0.65f);
+                float lapBase = MathF.Floor(r.Distance / Length) * Length;
+                foreach (float point in waypoints)
+                    if (lapBase + point <= r.Distance && lapBase + point > r.Checkpoint)
+                        r.Checkpoint = lapBase + point;
+            }
+        }
+        if (r.Flying && r.FlightHeight < r.TakeoffHeight - 1)
+        {
+            r.AirForward = r.AirSide = 0;
+            if (r.FlightHeight < r.TakeoffHeight - 9)
+            {
+                r.Distance = r.Checkpoint;
+                r.Offset = 0;
+                Sample(r.Distance, 0, out var facing);
+                r.Heading = r.TravelHeading = MathF.Atan2(facing.X, facing.Y);
+                r.Speed = r.YawRate = r.Boost = r.Drag = r.Draft = 0;
+                r.Steering = r.RearSlip = r.LandingSlip = 0;
+                r.OnLaunchPad = r.Flying = false;
+                DamageChassis(r, 25);
+                Notify(r, "Waypoint", Amber);
+            }
+        }
+        Place(r);
+    }
+
+    private void Steer(Racer r, float dt, float dirt, bool boosting, float slip)
+    {
+        int turn = (r.LeftHeld ? 1 : 0) - (r.RightHeld ? 1 : 0);
+        bool braking = r.LeftHeld && r.RightHeld;
+        // Braking in a turn keeps the wheels angled briefly while weight moves forward.
+        float steeringRate = braking ? 2.5f : turn == 0 ? 7f : 8.5f;
+        if (r.Installed == Suspension && turn != 0) steeringRate /= 1 + 0.10f * (1 - dirt);
+        r.Steering += Math.Clamp(turn - r.Steering, -steeringRate * dt, steeringRate * dt);
+        float roadGrip = (1 - 0.32f * dirt) * (clock < r.GripUntil ? 1.65f : 1);
+        float lateralLoad = Math.Abs(r.YawRate) * r.Speed / ((boosting ? 18 : 31) * roadGrip);
+        float breakaway = Math.Clamp((lateralLoad - (braking ? 0.5f : 0.85f)) * 0.95f, 0, 1);
+        bool correcting = turn * slip < -0.08f;
+        float gripResponse = breakaway > r.RearSlip ? 4.5f : correcting ? 4 : 1.6f;
+        if (correcting && breakaway < r.RearSlip) gripResponse /= r.RecoveryTime;
+        r.RearSlip += (breakaway - r.RearSlip) * (1 - MathF.Exp(-gripResponse * dt));
+        float settlingTime = (1 - 0.10f * (r.Profile.Armor - 3)) * (r.Installed == Suspension ? 0.85f : 1);
+        r.LandingSlip = Math.Max(0, r.LandingSlip - dt / settlingTime);
+        float effectiveSlip = Math.Max(r.RearSlip, r.LandingSlip);
+        float steeringAuthority = Math.Clamp(r.Speed / 3, 0, 1);
+        float slideYaw = Math.Clamp(slip, -0.9f, 0.9f) * effectiveSlip * (braking ? 1.2f : 0.7f);
+        float yawDemand = steeringAuthority * (r.Steering * (boosting ? 3f : 2.65f) /
+            (1 + Math.Abs(slip) * 0.55f) + slideYaw);
+        float yawResponse = boosting ? 4.2f : 7.5f;
+        r.YawRate += (yawDemand - r.YawRate) * (1 - MathF.Exp(-yawResponse * dt));
+        r.Heading = MathF.IEEERemainder(r.Heading + r.YawRate * dt, MathF.Tau);
+
+        // Available lateral acceleration bounds how fast the velocity vector can turn.
+        // Under boost more of the tyre grip is spent accelerating; loose dirt also reduces grip.
+        float lateralAcceleration = (boosting ? 18f : 36f) * roadGrip * (1 - 0.36f * effectiveSlip);
+        float maxTurn = lateralAcceleration * dt / Math.Max(1, r.Speed);
+        float headingError = MathF.IEEERemainder(r.Heading - r.TravelHeading, MathF.Tau);
+        float correction = headingError * (1 - MathF.Exp(-(boosting ? 2.05f : 4.4f) * dt));
+        r.TravelHeading = MathF.IEEERemainder(r.TravelHeading + Math.Clamp(correction, -maxTurn, maxTurn), MathF.Tau);
+        Vector2 travel = new Vector2(MathF.Sin(r.TravelHeading), MathF.Cos(r.TravelHeading)) * (r.Speed * dt);
+        // Express the driver's world-space motion in road coordinates for timing and barriers.
+        // The outside of a bend takes more metres to cover than its centre line.
+        Vector2 ahead = Sample(r.Distance + 0.05f, r.Offset, out _);
+        Vector2 behind = Sample(r.Distance - 0.05f, r.Offset, out _);
+        Vector2 along = (ahead - behind) / 0.1f;
+        Sample(r.Distance, 0, out var tangent);
+        Vector2 normal = new(-tangent.Y, tangent.X);
+        float step = Vector2.Dot(travel, tangent) / Math.Max(0.35f, Vector2.Dot(along, tangent));
+        r.Distance += step;
+        r.Offset = Math.Clamp(r.Offset + Vector2.Dot(travel - along * step, normal), -ShoulderEdge, ShoulderEdge);
+    }
+
+    private void PublishBoard()
+    {
+        racers.Sort((a, b) =>
+        {
+            if (a.Withdrawn != b.Withdrawn) return a.Withdrawn ? 1 : -1;
+            int result = a.Finish.CompareTo(b.Finish);
+            if (result == 0) result = b.Distance.CompareTo(a.Distance);
+            return result == 0 ? a.Seat.CompareTo(b.Seat) : result;
+        });
+        // A board row can only be appended, so the standings are rebuilt as the whole board on each publish.
+        game.SetLeaderboardBoard(BoardId, "Ember Circuit", true);
+        game.ClearLeaderboardBoard(BoardId);
+        for (int i = 0; i < racers.Count; i++)
+        {
+            var r = racers[i];
+            string drive = r.FrozenUntil > clock ? "Frozen" : r.Boost > 0 ? "»»" : r.Charged ? "[Q]" :
+                r.Draft > 0 ? $"{(int)(100 * r.Draft / DraftSeconds)}%" : "—";
+            string status = r.Withdrawn ? "Retired" : float.IsFinite(r.Finish) ? RaceTime(r.Finish) :
+                $"{1 + r.CompletedLaps}/{Laps}   {drive}   HP {r.Integrity}   Coins {r.Coins}";
+            if (r.StoredPower != Power.None) status += "   [E] " + game.Translate(PowerName(r.StoredPower), r.Seat) +
+                (r.StoredPower == Power.Mine ? " ×" + r.Charges : "") +
+                (r.Target == null ? "" : " → " + r.Target.Name);
+            AddRow($"#{i + 1}", $"{r.Name}   {status}");
+        }
+    }
 }
