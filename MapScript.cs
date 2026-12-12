@@ -430,7 +430,7 @@ public class MapScript : IWasmModule
         }
     }
 
-    private void OnAbility(UnitId unit, string ability, Vector3 target)
+    private void OnAbility(UnitId unit, string ability, Vector3 target, UnitId targetUnit)
     {
         if (ended || podiumUntil > 0) return;
         foreach (var r in racers)
