@@ -26,6 +26,8 @@ public partial class MapScript : IWasmModule
     private const float PickupRadius = 2f;
     private const float PickupRadiusSq = PickupRadius * PickupRadius;
     private const float CrystalPickupCooldown = 0.75f;
+    private const float SelectionHoldSeconds = 0.25f;
+    private float nextSelectionHold;
     private const int SamplesPerBend = 12;
     private const float CruiseSpeed = 20.5f;
     private const float BoostSpeed = 32.5f;
@@ -68,6 +70,8 @@ public partial class MapScript : IWasmModule
         public UnitId Unit;
         public int Seat, Lane, NextGate;
         public bool Computer, Charged = true;
+        public LobbyBotDifficulty Difficulty;
+        public float SpeedScale = 1;
         public float Distance, Offset, Speed, Boost, Drag, Finish = float.PositiveInfinity;
         public int PlannedGate = -1;
         public int AnnouncedGate = -1;
@@ -90,7 +94,7 @@ public partial class MapScript : IWasmModule
             (Installed == Plating ? 0.80f : 1));
         public float LandingSlip;
         public int Integrity = 100, Coins;
-        public float EngineSpeedScale => 0.12f + 0.88f * (Integrity / 100f);
+        public float EngineSpeedScale => (0.12f + 0.88f * (Integrity / 100f)) * SpeedScale;
         public bool GarageInputReceived;
         public Power StoredPower;
         public int Charges;
@@ -165,6 +169,21 @@ public partial class MapScript : IWasmModule
 
     private static unsafe bool IsComputer(int seat) =>
         EcsSharedMemory.GetComponent<ScriptPlayer>(ComponentIds.ScriptPlayer, seat)->IsComputer;
+
+    private static unsafe LobbyBotDifficulty BotDifficulty(int seat) =>
+        EcsSharedMemory.GetComponent<ScriptPlayer>(ComponentIds.ScriptPlayer, seat)->BotDifficulty;
+
+    /// <summary>Each difficulty below the trained profile cuts that bot's top speed by another ten percent.</summary>
+    private static float DifficultySpeedScale(LobbyBotDifficulty difficulty) => difficulty switch
+    {
+        LobbyBotDifficulty.Easy => 0.8f,
+        LobbyBotDifficulty.Medium => 0.9f,
+        _ => 1f
+    };
+
+    private static bool AttackPower(Power power) =>
+        power == Power.FrostBolt || power == Power.Disruptor || power == Power.Shockwave ||
+        power == Power.Blackout || power == Power.Mine || power == Power.Winterlock;
 
     // The editor regions define the racing line. waypoint_01 is the finish.
     private void BuildRoad()
@@ -258,10 +277,13 @@ public partial class MapScript : IWasmModule
         Vector2 origin = Sample(0, 0, out var forward);
         Vector2 delta = new Vector2(anchor.X, anchor.Z) - origin;
         float offset = Vector2.Dot(delta, new(-forward.Y, forward.X));
+        var difficulty = computer ? BotDifficulty(seat) : LobbyBotDifficulty.Hard;
         var r = new Racer
         {
             Seat = seat,
             Computer = computer,
+            Difficulty = difficulty,
+            SpeedScale = DifficultySpeedScale(difficulty),
             Name = game.GetPlayerName(seat),
             Lane = Math.Clamp((int)MathF.Round(offset / LaneWidth), -1, 1),
             Distance = Math.Clamp(Vector2.Dot(delta, forward), -24, -1)
@@ -435,6 +457,19 @@ public partial class MapScript : IWasmModule
     {
         if (r.Computer) return;
         game.ClearPlayerKeyBindings(r.Seat);
+    }
+
+    /// <summary>
+    /// Puts every human driver back on their own car. A stray click on another racer, a power crystal or the ground
+    /// replaces the local selection, which swaps the HUD away from the car and leaves the driver without their
+    /// controls. The authority is not told where a client moves its selection, so the car is named again on a short
+    /// cadence rather than waiting for a change event.
+    /// </summary>
+    private void HoldDriverSelection()
+    {
+        foreach (var r in racers)
+            if (!r.Computer && Racing(r) && r.Unit.IsValid)
+                game.GetPlayer(r.Seat).SelectUnit(r.Unit);
     }
 
     private void Place(Racer r)
@@ -684,6 +719,9 @@ public partial class MapScript : IWasmModule
     private void CollectPower(Racer r, Vector3 position)
     {
         r.StoredPower = RollPower(r);
+        // The easiest bots may hold a crystal's power, but never an attack one; they receive a defensive power instead.
+        if (r.Computer && r.Difficulty == LobbyBotDifficulty.Easy && AttackPower(r.StoredPower))
+            r.StoredPower = game.RandomInt(0, 1) == 0 ? Power.Grip : Power.Shield;
         r.NextPowerHint = clock + 2;
         r.Charges = r.StoredPower == Power.Mine ? MineCharges : 1;
         r.Target = null;
@@ -766,6 +804,7 @@ public partial class MapScript : IWasmModule
     {
         var power = r.StoredPower;
         if (power == Power.None || r.Flying || r.FrozenUntil > clock) return;
+        if (r.Computer && r.Difficulty == LobbyBotDifficulty.Easy && AttackPower(power)) return;
         if (power == Power.Winterlock && clock < nextWinterlock)
         {
             if (!r.Computer) Notify(r, "Winterlock recharging", Cyan);
@@ -835,6 +874,12 @@ public partial class MapScript : IWasmModule
     public void Update(IGameAPI api, float delta)
     {
         if (ended || delta <= 0) return;
+        nextSelectionHold -= delta;
+        if (nextSelectionHold <= 0)
+        {
+            nextSelectionHold = SelectionHoldSeconds;
+            HoldDriverSelection();
+        }
         if (garage)
         {
             garageTime += delta;
@@ -890,7 +935,7 @@ public partial class MapScript : IWasmModule
             {
                 if (!r.Withdrawn && !r.Computer) BindDriver(r);
                 if (r.LaunchReady || (r.Computer && game.RandomFloat(0, 1) < 0.35f))
-                    r.Speed = CruiseSpeed;
+                    r.Speed = CruiseSpeed * r.SpeedScale;
                 Notify(r, "Go!", Cyan);
             }
         }
