@@ -99,6 +99,9 @@ public partial class MapScript : IWasmModule
         public Power StoredPower;
         public int Charges;
         public float FrozenUntil, NextBotMine, NextCrystalAt, NextPowerHint;
+        public Power CastPower, SlowPower, JamPower;
+        public float CastUntil, SlowGlowUntil, RepairGlowUntil;
+        public string DriveAura = "", StatusAura = "";
         public Vector3 WorldPosition;
         public Vector3 PreviousWorldPosition;
         public float GripUntil, ShieldUntil, JamUntil;
@@ -146,6 +149,7 @@ public partial class MapScript : IWasmModule
             return;
         }
 
+        garage = true;
         for (int seat = 1; seat <= 8; seat++)
             if (game.GetPlayer(seat).IsActive)
                 AddRacer(seat, IsComputer(seat));
@@ -289,7 +293,8 @@ public partial class MapScript : IWasmModule
             Distance = Math.Clamp(Vector2.Dot(delta, forward), -24, -1)
         };
         r.Offset = r.Lane * LaneWidth;
-        Vector2 start = Sample(r.Distance, r.Offset, out var startDirection);
+        Sample(r.Distance, r.Offset, out var startDirection);
+        Vector2 start = Sample(DisplayDistance(r), r.Offset, out _);
         r.Heading = MathF.Atan2(startDirection.X, startDirection.Y);
         r.TravelHeading = r.Heading;
         r.Unit = game.SpawnUnitForPlayer(Cars[0], start, seat, executeSpawnShader: false, bypassPopulation: true);
@@ -389,7 +394,7 @@ public partial class MapScript : IWasmModule
         if (ability == PickCar)
         {
             int next = (r.Car + 1) % Cars.Length;
-            var pos = Sample(r.Distance, r.Offset, out _);
+            var pos = Sample(DisplayDistance(r), r.Offset, out _);
             var replacement = game.SpawnUnitForPlayer(Cars[next], pos, r.Seat, false, true);
             if (!replacement.IsValid) return;
             var previous = r.Unit;
@@ -429,6 +434,7 @@ public partial class MapScript : IWasmModule
             r.Flying = false;
             r.LaunchAttempted = r.LaunchReady = false;
             game.SetAbilityState(r.Unit, AbilityIds.Fireball, true, true);
+            Place(r);
             game.SetPlayerGold(r.Seat, r.Coins);
             SetGarageControls(r, false, false);
             if (!r.Computer) BindDriver(r);
@@ -472,9 +478,12 @@ public partial class MapScript : IWasmModule
                 game.GetPlayer(r.Seat).SelectUnit(r.Unit);
     }
 
+    // Keep the preview camera clear of the finish arch's occlusion box.
+    private float DisplayDistance(Racer r) => garage ? r.Distance - 9f : r.Distance + r.Runout;
+
     private void Place(Racer r)
     {
-        Vector2 p = Sample(r.Distance + r.Runout, r.Offset, out var dir);
+        Vector2 p = Sample(DisplayDistance(r), r.Offset, out var dir);
         float height = r.Flying ? r.FlightHeight : game.GetTerrainHeight(p.X, p.Y);
         r.WorldPosition = new(p.X, height, p.Y);
         game.TeleportUnit(r.Unit, r.WorldPosition);
@@ -510,6 +519,9 @@ public partial class MapScript : IWasmModule
         {
             if (r.Unit != unit || float.IsFinite(r.Finish)) continue;
             if (garage) { GarageAction(r, ability); return; }
+            // A native cast clears the client's scripted loop, even on steering release.
+            // Restore the current driving pose on the next placement.
+            r.DriveAnimation = "";
             if (ability == AbilityIds.SteerLeft) r.LeftHeld = true;
             if (ability == AbilityIds.SteerRight) r.RightHeld = true;
             if (ability == AbilityIds.SteerLeftStop) r.LeftHeld = false;
@@ -756,8 +768,9 @@ public partial class MapScript : IWasmModule
 
     private void Hit(Racer victim, Power power)
     {
-        game.SpawnExpandingGroundRing(victim.WorldPosition, 0.5f, 3, 0.35f, Amber);
         if (victim.ShieldUntil > clock) { Notify(victim, "Ember shield", Cyan); return; }
+        game.SpawnExpandingGroundRing(victim.WorldPosition, 0.5f, 3, 0.35f,
+            power == Power.Winterlock || power == Power.FrostBolt ? Cyan : Amber);
         if (power == Power.Winterlock)
         {
             victim.FrozenUntil = clock + FreezeSeconds;
@@ -767,11 +780,18 @@ public partial class MapScript : IWasmModule
         else if (power == Power.Disruptor || power == Power.Blackout)
         {
             victim.Boost = 0;
-            victim.JamUntil = Math.Max(victim.JamUntil, clock + (power == Power.Disruptor ? 5 : 2.5f));
+            float until = clock + (power == Power.Disruptor ? 5 : 2.5f);
+            if (until >= victim.JamUntil) victim.JamPower = power;
+            victim.JamUntil = Math.Max(victim.JamUntil, until);
         }
         else
         {
             float duration = power == Power.Mine ? 5 : (power == Power.FrostBolt ? 1.6f : 0.8f) * victim.ImpactTime;
+            if (clock + duration >= victim.SlowGlowUntil)
+            {
+                victim.SlowPower = power;
+                victim.SlowGlowUntil = clock + duration;
+            }
             victim.Drag = Math.Max(victim.Drag, duration);
             victim.Boost = 0;
         }
@@ -794,6 +814,8 @@ public partial class MapScript : IWasmModule
         if (!Racing(r) || clock <= 0 || r.Coins < RepairCost || r.Integrity == 100) return;
         r.Coins -= RepairCost;
         r.Integrity = Math.Min(100, r.Integrity + 10);
+        r.RepairGlowUntil = clock + 1.4f;
+        game.SpawnExpandingGroundRing(r.WorldPosition, 0.6f, 2.7f, 0.45f, new Vector3(0.28f, 1, 0.62f));
         game.SetPlayerGold(r.Seat, r.Coins);
         game.SetUnitHealth(r.Unit, r.Integrity);
         RefreshRepair(r);
@@ -833,6 +855,7 @@ public partial class MapScript : IWasmModule
         else if (power == Power.Shield)
         {
             r.Drag = 0;
+            r.SlowGlowUntil = 0;
             r.JamUntil = 0;
             r.ShieldUntil = clock + 6;
         }
@@ -851,6 +874,8 @@ public partial class MapScript : IWasmModule
             foreach (var other in racers)
                 if (other != r && Racing(other)) Hit(other, power);
         }
+        r.CastPower = power;
+        r.CastUntil = clock + 0.75f;
         Notify(r, PowerName(power), Cyan);
         r.Charges--;
         game.SetUnitMana(r.Unit, power == Power.Mine ? 100 * r.Charges / MineCharges : 0);
@@ -859,6 +884,41 @@ public partial class MapScript : IWasmModule
         r.Target = null;
         game.SetAbilityState(r.Unit, CrystalAbility, true, false);
         game.SetAbilityState(r.Unit, AbilityIds.Fireball, true, true);
+    }
+
+    private static string PowerAura(Power power) => power switch
+    {
+        Power.Grip => "vfx:rally_grip", Power.Shield => "vfx:ember_guard",
+        Power.FrostBolt => "vfx:frost_bolt", Power.Disruptor => "vfx:disruptor",
+        Power.Shockwave => "vfx:shockwave", Power.Blackout => "vfx:blackout",
+        Power.Mine => "vfx:ember_mine", Power.Winterlock => "vfx:winter_cast", _ => ""
+    };
+
+    private void SyncAuras(Racer r)
+    {
+        string drive = "", status = "";
+        if (Racing(r))
+        {
+            drive = r.RepairGlowUntil > clock ? "vfx:repair" :
+                r.CastUntil > clock ? PowerAura(r.CastPower) :
+                r.Boost > 0 ? "vfx:nitro_wake" : "";
+            status = r.FrozenUntil > clock ? "vfx:winter_ice" :
+                r.ShieldUntil > clock ? PowerAura(Power.Shield) :
+                r.JamUntil > clock ? PowerAura(r.JamPower) :
+                r.Drag > 0 && r.SlowGlowUntil > clock ? PowerAura(r.SlowPower) :
+                r.GripUntil > clock ? PowerAura(Power.Grip) : "";
+            if (status == drive) drive = r.Boost > 0 ? "vfx:nitro_wake" : "";
+            if (status == "" && r.Boost > 0 && drive != "vfx:nitro_wake") status = "vfx:nitro_wake";
+        }
+        SetAura(r, "LeftHand", ref r.DriveAura, drive);
+        SetAura(r, "RightHand", ref r.StatusAura, status);
+    }
+
+    private void SetAura(Racer r, string socket, ref string current, string next)
+    {
+        if (current == next) return;
+        game.SetUnitHandAttachment(r.Unit, socket, next);
+        current = next;
     }
 
     private void Recharge(Racer r, string message)
@@ -960,6 +1020,8 @@ public partial class MapScript : IWasmModule
             else Advance(r, delta);
         }
         UpdatePickups();
+        foreach (var r in racers)
+            if (!r.Withdrawn) SyncAuras(r);
 
         if (clock >= nextBoard)
         {

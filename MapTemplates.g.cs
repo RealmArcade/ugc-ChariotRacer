@@ -79,6 +79,17 @@ public static class ItemIds
 
 public static class VfxIds
 {
+	public const string RallyGrip = "vfx/rally_grip";
+	public const string EmberGuard = "vfx/ember_guard";
+	public const string FrostBolt = "vfx/frost_bolt";
+	public const string Disruptor = "vfx/disruptor";
+	public const string Shockwave = "vfx/shockwave";
+	public const string Blackout = "vfx/blackout";
+	public const string EmberMine = "vfx/ember_mine";
+	public const string WinterCast = "vfx/winter_cast";
+	public const string WinterIce = "vfx/winter_ice";
+	public const string NitroWake = "vfx/nitro_wake";
+	public const string Repair = "vfx/repair";
 }
 
 public static class WaterProfileIds

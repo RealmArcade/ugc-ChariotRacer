@@ -28,11 +28,11 @@
     "Character": {
       "fantasy_warrior_unit_1.rmesh": "c0e16b9c16871a5d2e4ff820d6d25138ba1121feda3db1327bfa7a7116363b6d",
       "orc_warrior_7.rmesh": "b01affb5917119fb76052db8440e56af2140866c60904729b2ffaecd4324efa2",
-      "ember_chariot.rmesh": "d193f79c6925f8c6dcd2f81f425fcf829eb0a6afd016d1dd4092f972b5ec2115",
-      "aguja.rmesh": "f27ca93ea6fa4b6458f40e6dec4a93cfa12d0721880397eb4a2c5acb65120969",
-      "mastodonte.rmesh": "ef65ba8ae5bfb5edb6a1e53b24e83705836f1440c1530d3a835f1f6b2c5d00ac",
-      "race_coin.rmesh": "8071cc1ea662a013ff61d88a1501013415def637b359d074881e21d500a5b183",
-      "power_crystal.rmesh": "0feaeafe327cb5edf58204bae9d74a22c238b23ebd68046ccce36a38a67d277b"
+      "ember_chariot.rmesh": "61795f6629bc263718da29f5b22b06b7213b563d94425a6e83086445a29538c1",
+      "aguja.rmesh": "0f789d5ee11a2b4072899f439fd19282a221fb548a867754a739cbd0bdd857f6",
+      "mastodonte.rmesh": "362e847f95ad345db702a1d0708f207a363822c85415dc7562f52f60e5e71b54",
+      "race_coin.rmesh": "54d0120f5f4a467e718c5e80cdac52e35024e1fc32f40c8b9927ca76f1f2fd43",
+      "power_crystal.rmesh": "59c0a87ef29536254befad179983db7a83b13b5744368d3a9568dd0e25dae714"
     },
     "Decal": {
       "acid_drip.rtex": "303aa61310bae34e7f40ed4d2614d772e6fe3a313e1c2bcd7255c2f1c47a5884",
@@ -64,16 +64,16 @@
     },
     "Prop": {
       "coniferous_tree_1.rmesh": "ec56d4202cab84dd93e028b09306595330ad8816665efcbb9266d21f14b1e47d",
-      "crystal_cluster_29.rmesh": "2abee4a7b80df38806b094205e78db7dc68c814f6a4a4d7afc393858e450b9f7",
+      "crystal_cluster_29.rmesh": "2aacf0a8e8e5a30931e2c08dcb810cf3cba06a2ba19b93dacef1b6b34e746398",
       "palm_tree.rmesh": "b14f53c16bf7734dc70fe1febcc5caf41c4c291dcd0abb285f33e245b0aa965a",
-      "spiked_wooden_stake.rmesh": "722915e14b6fc455ad1f0aab42f89c9420f117fdb8cdf3532583f08c13903c06",
+      "spiked_wooden_stake.rmesh": "dd3e81268a508602dfbdc8041e3ad89b91d5ee1dc2c2ba363470af0295e56019",
       "festival_gate.rmesh": "d84618f3d0576b8d62c5c878ba625546628c07a1f4f8e143085ececf9cc3f665",
-      "fair_lantern.rmesh": "8c0c1ddac1876133cce4063b8aaeebaf086d3b14c27fc559ffe9f19dd9759403",
-      "merchant_house.rmesh": "20b7bc32c4bba057a237a542a84927c5d7f788ab7ee077e20ce81baddb36612f",
+      "fair_lantern.rmesh": "4d0e4f596f718b2bc83d3b4d249d6fb31c41a0f43a16b83d354bd85678ef9f53",
+      "merchant_house.rmesh": "ac9cbf447e5f8d8258c55cb8f0d51916bb11a31151cb21bddd40f26c72894097",
       "rootwood_tree.rmesh": "f7d0119a9cb63e953c5f8acf0b6d0081a75c9560ca3ec219bda906892945fed4",
-      "moon_spire.rmesh": "3cd17c8d9fa539a70e540a0f8df8fb62d18301bca22ba61d01d20176070eb776",
-      "bell_tower.rmesh": "f5f925e425d41f36c5e5cceb461439670c2eecaab5fb985cc595e996f0d88c47",
-      "lantern_market_stall.rmesh": "735d9758360fc8c79f91a9547d719032c12d3fb7fbc38af3714ff515ebcd74be",
+      "moon_spire.rmesh": "db0f02c9e8efb28c9905eb9d78b6e4bb5047672675b223c2eb4bbec8fb7f78e6",
+      "bell_tower.rmesh": "f62a6e485095b1a7474c8672ea7e57ea64558614c84bd57a75f4d445ae43e99d",
+      "lantern_market_stall.rmesh": "9c3805c427071da27e7f074bdc6dc2696823cb6bb818d068f3f66721907f5216",
       "low_poly_crystal_shard_2.rmesh": "3f34e1629f5469f27ca0a5dde118b590737b5072240cf71803406d0b3c2e1cb4",
       "gargoyle_arch.rmesh": "dc9ff27c9c71a48fffef130ade2bd9dd1047af401a592cf8edbd376a9a001c8d",
       "emerald_shard_2.rmesh": "bb1dc9b2c091cc3f2de16b6dc2d43111797da5f7813fb4411edcbe8769cbe8f8",
@@ -81,10 +81,10 @@
       "spiky_ball.rmesh": "65857e69ce154b15799410f13745ea1b33f2bf329acadea1d5e09935803ebd7f",
       "arched_gateway.rmesh": "8e17f5cd418fb3000027d5ef91c0d13026cb16a8fa942b2b760ce6bf5994c467",
       "crystal_shard_109.rmesh": "4aff0932cd97e7fec6890e66ab30e3e7d5a732bf718e0e009d9412bcbc0d8cd8",
-      "fair_garland.rmesh": "e9aacb676db05d808e565ca1b2539be6b86f59278a34cf9675a315f0f4e2f7a7",
-      "elderroot_mushrooms.rmesh": "9e3dc3618f99fd235d8ef294c59eed7920b762e44325fddf3360979c1ac87ac0",
-      "moonrift_astrolabe.rmesh": "916b2894953550bda5cb60235f36ac2173ea6d48fa6c61916cbc3e9d739834a0",
-      "ridge_mill.rmesh": "efde106708bb7195fa56450829f197a4d0b0d360d7c3b63574515723aadaa51e"
+      "fair_garland.rmesh": "7a56833632215b33418d06161bc1d62c63c15cd786f8479d03ba9673e094514a",
+      "elderroot_mushrooms.rmesh": "c7d3fd9921d8f4ec84dddd0b4c718c050f0f0f4ad4efbf3d97ac10b74cd11198",
+      "moonrift_astrolabe.rmesh": "40d258c7616bfb97144a5958575f01a4959bf9c7dd2292e3bcea918c45f6bff8",
+      "ridge_mill.rmesh": "13fa9dcc62064fd35cef96d6004d62a6b5fd0ca9da806f90ab9e74d2d56e5a11"
     },
     "Ribbon": {
       "frost_shard_beam.rtex": "030e8a5d5a42bedab4d769cf1ab4e0b82ec48529a811d1508c9e3dc70b9423f0",
@@ -93,7 +93,8 @@
     "Shader": {},
     "Skybox": {
       "jade_shrine.rtex": "128fbaed7adbb0d6fd54edb36808fcc3991b478a927e144323d7896cae71c93e",
-      "star_reach.rtex": "9c7fb6d80ea74d61b11cfc9ccddf072aa187c80cd4ac46b3d16ff3a83c1e2790"
+      "star_reach.rtex": "9c7fb6d80ea74d61b11cfc9ccddf072aa187c80cd4ac46b3d16ff3a83c1e2790",
+      "lantern_fair_twilight.rtex": "5737ee755c14e6da793a3a734f98d6fdb9806493a1f46e79ffa619d7b8e36b86"
     },
     "SoundEffect": {
       "achievement_unlock_chime.raud": "d9479e8f7a3a87d69d0c4c6d171c6f03b599e69726224b88897c02ced2b2a76d",
@@ -127,7 +128,18 @@
     },
     "vfx_vertical": {
       "crystal_lattice_growth.rtex": "6011d6a6ad52b92899c1c774474df2bd53397f3435e149e81417c1d35ba916d8",
-      "weapon_fins_venom_flick.rtex": "9621354263c65c0a1f4187d3311282b623fce2546082be4544b8763fe926d8a5"
+      "weapon_fins_venom_flick.rtex": "9621354263c65c0a1f4187d3311282b623fce2546082be4544b8763fe926d8a5",
+      "fair_rally_grip.rtex": "dbc9dbc177eb742ce1dc6c7a21ad47c6903fbc30526b25392451e27fac4018b5",
+      "fair_ember_guard.rtex": "de7a48b3612c8f08bf295fd07e4d992c7c6634068da7c48d1568060e35e8f85d",
+      "fair_frost_bolt.rtex": "2e43e2f067e4f6912ede05912715fc915d123751d709c2de3d2fade103231a0c",
+      "fair_disruptor.rtex": "616127f6c43f5f86af868dc2c5f7658e89822f4341602bff7d26474fc6b953ae",
+      "fair_shockwave.rtex": "f54511fc6f6e186af58c35ccf9fa007ecff4fc5eb946fa3205fd72f34fdde731",
+      "fair_blackout.rtex": "4e27a338f012b2c61326f5cc067c0755bcb0a7b2fed6f262a5474369a3e4b877",
+      "fair_ember_mine.rtex": "0f2a62d2a4e5616f9d0f114b137f6fe61087734809497ce0ba066626180d7069",
+      "fair_winter_cast.rtex": "43c4ac6d7423c5d41316a142583e167ab49c6f80954365204ce7ac48dbc8fef6",
+      "fair_winter_ice.rtex": "2051b852c40317a182d3f497fe8265f1c470a625962474c674a5baf886621c60",
+      "fair_nitro_wake.rtex": "2ba7479ab41f61a24ff4baac86cf37dbaefb048202a95a87001baa88180b452d",
+      "fair_repair.rtex": "2384fbb41a821f5671300e2389410c40cc37d1bf9ee4e3adefd8d3ac37b5c17f"
     }
   }
 }

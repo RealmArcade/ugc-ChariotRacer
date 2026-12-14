@@ -686,7 +686,7 @@
     {
       "TemplateId": "prop/fair_lantern",
       "PosX": 243.658,
-      "PosY": 48,
+      "PosY": 47.71078,
       "PosZ": -98.59,
       "RotationY": -141.811,
       "Scale": 1.18
@@ -3064,7 +3064,7 @@
   "CameraBoundsRight": 312,
   "CameraBoundsTop": -312,
   "CameraBoundsBottom": 312,
-  "SkyboxPath": "",
+  "SkyboxPath": "lantern_fair_twilight.rtex",
   "Coordinates": [
     {
       "Name": "jump_05",
