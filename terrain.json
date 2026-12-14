@@ -686,7 +686,7 @@
     {
       "TemplateId": "prop/fair_lantern",
       "PosX": 243.658,
-      "PosY": 48,
+      "PosY": 47.71078,
       "PosZ": -98.59,
       "RotationY": -141.811,
       "Scale": 1.18
@@ -726,7 +726,7 @@
     {
       "TemplateId": "prop/fair_lantern",
       "PosX": 264.25,
-      "PosY": 48,
+      "PosY": 47.983833,
       "PosZ": -114.465,
       "RotationY": -141.844,
       "Scale": 1.18
@@ -750,7 +750,7 @@
     {
       "TemplateId": "prop/fair_lantern",
       "PosX": 204.542,
-      "PosY": 48,
+      "PosY": 46.450542,
       "PosZ": 208.097,
       "RotationY": 123.214,
       "Scale": 1.18
@@ -758,7 +758,7 @@
     {
       "TemplateId": "prop/fair_lantern",
       "PosX": 218.98,
-      "PosY": 48,
+      "PosY": 47.141525,
       "PosZ": 229.714,
       "RotationY": 123.192,
       "Scale": 1.18
@@ -2730,7 +2730,7 @@
     {
       "TemplateId": "decal/acid_drip",
       "PosX": 114.61,
-      "PosY": 64.989,
+      "PosY": 48,
       "PosZ": -69.985,
       "RotationX": 0,
       "RotationY": 94.479,
@@ -2750,7 +2750,7 @@
     {
       "TemplateId": "decal/acid_drip",
       "PosX": -273.866,
-      "PosY": 49.994,
+      "PosY": 48,
       "PosZ": 141.848,
       "RotationX": 0,
       "RotationY": -13.318,
@@ -2760,7 +2760,7 @@
     {
       "TemplateId": "decal/acid_drip",
       "PosX": 172.151,
-      "PosY": 59.993,
+      "PosY": 48,
       "PosZ": -135.866,
       "RotationX": 0,
       "RotationY": -103.306,
@@ -2790,7 +2790,7 @@
     {
       "TemplateId": "decal/acid_drip",
       "PosX": -98,
-      "PosY": 62.988,
+      "PosY": 48,
       "PosZ": 211,
       "RotationX": 0,
       "RotationY": 6.026,
@@ -2800,7 +2800,7 @@
     {
       "TemplateId": "decal/acid_drip",
       "PosX": 175.305,
-      "PosY": 84.001,
+      "PosY": 48,
       "PosZ": 24.563,
       "RotationX": 0,
       "RotationY": -117.449,
@@ -2810,7 +2810,7 @@
     {
       "TemplateId": "decal/acid_drip",
       "PosX": 151.804,
-      "PosY": 68.021,
+      "PosY": 48,
       "PosZ": 146.612,
       "RotationX": 0,
       "RotationY": 16.115,
@@ -2820,7 +2820,7 @@
     {
       "TemplateId": "decal/acid_drip",
       "PosX": 257,
-      "PosY": 58.994,
+      "PosY": 48,
       "PosZ": -19,
       "RotationX": 0,
       "RotationY": 140.254,
@@ -2830,7 +2830,7 @@
     {
       "TemplateId": "decal/acid_drip",
       "PosX": 67.366,
-      "PosY": 76.994,
+      "PosY": 48,
       "PosZ": 220.436,
       "RotationX": 0,
       "RotationY": 150.84,
@@ -2840,7 +2840,7 @@
     {
       "TemplateId": "decal/acid_drip",
       "PosX": 229,
-      "PosY": 96.958,
+      "PosY": 48,
       "PosZ": 205,
       "RotationX": 0,
       "RotationY": 134.979,
@@ -2910,7 +2910,7 @@
     {
       "TemplateId": "decal/arcane_spark",
       "PosX": 115,
-      "PosY": 64.994,
+      "PosY": 48,
       "PosZ": -65,
       "RotationX": 0,
       "RotationY": 94.479,
@@ -2940,7 +2940,7 @@
     {
       "TemplateId": "decal/arcane_spark",
       "PosX": -264.134,
-      "PosY": 49.972,
+      "PosY": 48,
       "PosZ": 144.152,
       "RotationX": 0,
       "RotationY": -13.318,
@@ -2950,7 +2950,7 @@
     {
       "TemplateId": "decal/arcane_spark",
       "PosX": 169.849,
-      "PosY": 59.995,
+      "PosY": 48,
       "PosZ": -126.134,
       "RotationX": 0,
       "RotationY": -103.306,
@@ -2980,7 +2980,7 @@
     {
       "TemplateId": "decal/arcane_spark",
       "PosX": -102.972,
-      "PosY": 62.985,
+      "PosY": 48,
       "PosZ": 211.525,
       "RotationX": 0,
       "RotationY": 6.026,
@@ -2990,7 +2990,7 @@
     {
       "TemplateId": "decal/arcane_spark",
       "PosX": 170.695,
-      "PosY": 84.001,
+      "PosY": 48,
       "PosZ": 33.437,
       "RotationX": 0,
       "RotationY": -117.449,
@@ -3000,7 +3000,7 @@
     {
       "TemplateId": "decal/arcane_spark",
       "PosX": 244.52,
-      "PosY": 68.587,
+      "PosY": 48,
       "PosZ": -116.546,
       "RotationX": 0,
       "RotationY": -130.659,
@@ -3010,7 +3010,7 @@
     {
       "TemplateId": "decal/arcane_spark",
       "PosX": 58.634,
-      "PosY": 76.984,
+      "PosY": 48,
       "PosZ": 215.564,
       "RotationX": 0,
       "RotationY": 150.84,
@@ -3020,7 +3020,7 @@
     {
       "TemplateId": "decal/arcane_spark",
       "PosX": 147,
-      "PosY": 68.001,
+      "PosY": 48,
       "PosZ": 148,
       "RotationX": 0,
       "RotationY": 16.115,
@@ -3030,7 +3030,7 @@
     {
       "TemplateId": "decal/arcane_spark",
       "PosX": 260.844,
-      "PosY": 58.997,
+      "PosY": 48,
       "PosZ": -15.803,
       "RotationX": 0,
       "RotationY": 140.254,
@@ -3040,7 +3040,7 @@
     {
       "TemplateId": "decal/arcane_spark",
       "PosX": 222.114,
-      "PosY": 99.594,
+      "PosY": 48,
       "PosZ": 211.245,
       "RotationX": 0,
       "RotationY": 129.789,
@@ -3050,7 +3050,7 @@
     {
       "TemplateId": "decal/arcane_spark",
       "PosX": 232.534,
-      "PosY": 96.952,
+      "PosY": 48,
       "PosZ": 208.537,
       "RotationX": 0,
       "RotationY": 134.979,
@@ -3064,7 +3064,7 @@
   "CameraBoundsRight": 312,
   "CameraBoundsTop": -312,
   "CameraBoundsBottom": 312,
-  "SkyboxPath": "star_reach.rtex",
+  "SkyboxPath": "lantern_fair_twilight.rtex",
   "Coordinates": [
     {
       "Name": "jump_05",
