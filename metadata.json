@@ -1,12 +1,12 @@
 {
-  "license": "https://www.realm-game.com/RealmPlatform_UGC_License_v2.txt",
+  "license": "https://www.realm-game.com/RealmPlatform_UGC_License.txt",
   "GameBuildNumber": "v0.0.7",
   "EngineGeneration": 1,
   "Strings": {},
   "MapProperties": {
     "MapName": "Chariot Racer",
     "MapDescription": "Race from Lantern Plaza to the Moonrift summit through four fantasy districts. Four ramp jumps and six exposed ledges.",
-    "Author": "RealmArcade",
+    "Author": "Realm",
     "DiscordServerInviteLink": null,
     "SuggestedPlayers": "1-8",
     "MinimapImage": null,
