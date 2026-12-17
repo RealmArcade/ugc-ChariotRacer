@@ -10,3 +10,4 @@ realm_lldb.py
 authority.pid
 *.debug.json
 *.pid
+__pycache__/

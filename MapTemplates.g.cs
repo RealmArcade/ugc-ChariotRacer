@@ -17,6 +17,7 @@ public static class UnitIds
 	public const string RaceCoin = "unit/race_coin";
 	public const string ClockTower = "building/clock_tower";
 	public const string TimberFramedHouse = "building/timber_framed_house";
+	public const string Kevin = "unit/kevin";
 }
 
 public static class BuildingIds

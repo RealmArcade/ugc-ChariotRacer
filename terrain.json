@@ -24,7 +24,7 @@
       "PosX": -54.779,
       "PosY": 7.261286,
       "PosZ": -223.557,
-      "RotationY": -109.11294,
+      "RotationY": -109.112915,
       "Scale": 1.2
     },
     {
@@ -32,7 +32,7 @@
       "PosX": -210.567,
       "PosY": 41.91544,
       "PosZ": 126.663,
-      "RotationY": -54.94297,
+      "RotationY": -54.942963,
       "Scale": 1.2
     },
     {
@@ -416,7 +416,7 @@
       "PosX": -226.168,
       "PosY": 34.586304,
       "PosZ": -84.599,
-      "RotationY": -56.27897,
+      "RotationY": -56.27896,
       "Scale": 0.92
     },
     {
@@ -424,7 +424,7 @@
       "PosX": -212.128,
       "PosY": 34.59102,
       "PosZ": -63.918,
-      "RotationY": -56.70497,
+      "RotationY": -56.70496,
       "Scale": 0.92
     },
     {
@@ -656,7 +656,7 @@
       "PosX": -271.77,
       "PosY": 48,
       "PosZ": 187.732,
-      "RotationY": 28.116985,
+      "RotationY": 28.11698,
       "Scale": 0.92
     },
     {
@@ -664,7 +664,7 @@
       "PosX": 198.917,
       "PosY": 23.705423,
       "PosZ": -271.122,
-      "RotationY": -109.200935,
+      "RotationY": -109.20091,
       "Scale": 1
     },
     {
@@ -704,7 +704,7 @@
       "PosX": 254.216,
       "PosY": 18.3461,
       "PosZ": -191.992,
-      "RotationY": 110.10194,
+      "RotationY": 110.10191,
       "Scale": 1
     },
     {
@@ -720,13 +720,13 @@
       "PosX": 262.061,
       "PosY": 18.3158,
       "PosZ": -169.332,
-      "RotationY": 110.21294,
+      "RotationY": 110.21291,
       "Scale": 1
     },
     {
       "TemplateId": "prop/fair_lantern",
       "PosX": 264.25,
-      "PosY": 48,
+      "PosY": 47.983833,
       "PosZ": -114.465,
       "RotationY": -141.84392,
       "Scale": 1.18
@@ -750,7 +750,7 @@
     {
       "TemplateId": "prop/fair_lantern",
       "PosX": 204.542,
-      "PosY": 48,
+      "PosY": 46.450542,
       "PosZ": 208.097,
       "RotationY": 123.21396,
       "Scale": 1.18
@@ -758,7 +758,7 @@
     {
       "TemplateId": "prop/fair_lantern",
       "PosX": 218.98,
-      "PosY": 48,
+      "PosY": 47.141525,
       "PosZ": 229.714,
       "RotationY": 123.19198,
       "Scale": 1.18
@@ -856,7 +856,7 @@
       "PosX": 68.725,
       "PosY": 19.907291,
       "PosZ": -222.444,
-      "RotationY": 28.591984,
+      "RotationY": 28.591978,
       "Scale": 1
     },
     {
@@ -1320,7 +1320,7 @@
       "PosX": -171.747,
       "PosY": 46.945583,
       "PosZ": 130.837,
-      "RotationY": 907.27454,
+      "RotationY": 907.27435,
       "Scale": 1.87
     },
     {
@@ -1624,7 +1624,7 @@
       "PosX": -152.787,
       "PosY": 48,
       "PosZ": 203.539,
-      "RotationY": 56.71997,
+      "RotationY": 56.71996,
       "Scale": 1.12
     },
     {
@@ -1672,7 +1672,7 @@
       "PosX": 108.243,
       "PosY": 46.503902,
       "PosZ": -135.632,
-      "RotationY": -444.17975,
+      "RotationY": -444.17966,
       "Scale": 1.13
     },
     {
@@ -1760,7 +1760,7 @@
       "PosX": 145.925,
       "PosY": 48,
       "PosZ": -29.243,
-      "RotationY": -440.78476,
+      "RotationY": -440.78467,
       "Scale": 1.13
     },
     {
@@ -1776,7 +1776,7 @@
       "PosX": 172.324,
       "PosY": 48,
       "PosZ": -108.291,
-      "RotationY": -441.20776,
+      "RotationY": -441.20767,
       "Scale": 1.26
     },
     {
@@ -1928,7 +1928,7 @@
       "PosX": 249.672,
       "PosY": 48,
       "PosZ": -67.029,
-      "RotationY": 228.64288,
+      "RotationY": 228.64284,
       "Scale": 1.13
     },
     {
@@ -2264,7 +2264,7 @@
       "PosX": 139.673,
       "PosY": 36.005375,
       "PosZ": -193.79,
-      "RotationY": 105.75794,
+      "RotationY": 105.75792,
       "Scale": 0.55
     },
     {
@@ -2272,7 +2272,7 @@
       "PosX": 145.213,
       "PosY": 35.92411,
       "PosZ": -174.156,
-      "RotationY": 105.75794,
+      "RotationY": 105.75792,
       "Scale": 0.56
     },
     {
@@ -2280,7 +2280,7 @@
       "PosX": 146.327,
       "PosY": 23.801355,
       "PosZ": -170.21,
-      "RotationY": 105.75794,
+      "RotationY": 105.75792,
       "Scale": 0.55
     },
     {
@@ -2368,7 +2368,7 @@
       "PosX": 160.906,
       "PosY": 48,
       "PosZ": -54.281,
-      "RotationY": 56.31497,
+      "RotationY": 56.314957,
       "Scale": 0.56
     },
     {
@@ -2376,7 +2376,7 @@
       "PosX": 167.82,
       "PosY": 48,
       "PosZ": -49.572,
-      "RotationY": 53.74297,
+      "RotationY": 53.742958,
       "Scale": 0.56
     },
     {
@@ -2568,7 +2568,7 @@
       "PosX": 20.554,
       "PosY": 48,
       "PosZ": 262.25,
-      "RotationY": 111.29894,
+      "RotationY": 111.29893,
       "Scale": 0.56
     },
     {
