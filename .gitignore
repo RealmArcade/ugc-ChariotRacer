@@ -1,13 +1,8 @@
-bin/*
-!bin/script/
-bin/script/*
-!bin/script/*.wasm
-!bin/script/.build-flavor
+bin/
 obj/
 *.jit.elf
+*.pid
+*.debug.json
 realm_lldb.py
 *.pdb
-authority.pid
-*.debug.json
-*.pid
 __pycache__/

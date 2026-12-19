@@ -22,8 +22,8 @@
     "CameraBoundsRight": 312,
     "CameraBoundsTop": -312,
     "CameraBoundsBottom": 312,
-    "SkyboxPath": null,
-    "GrassVisibilityRange": null,
+    "SkyboxPath": "lantern_fair_twilight.rtex",
+    "GrassVisibilityRange": 320,
     "LoadingImage": null,
     "LoadingMusic": null,
     "LoadingTitle": "Chariot Racer",
@@ -32,11 +32,8 @@
     "HowToPlayObjective": "Choose your car on the grid and complete 1, 2, 3, or 5 laps.",
     "Version": "1.0.0",
     "Changelog": null,
-    "PlayerSlots": null,
-    "Teams": null,
     "Tags": [
-      "Racing",
-      "Arcade"
+      "Racing"
     ],
     "MapType": "Arcade",
     "TestAiPlayerCount": 7,
@@ -3712,5 +3709,10 @@
       "Attribution_ImportedFromMap": null
     }
   },
-  "gdshader": {}
+  "gdshader": {},
+  "Contributors": [
+    "speige"
+  ],
+  "Attributions": [],
+  "EngineVersion": "0.0.1_Alpha"
 }
