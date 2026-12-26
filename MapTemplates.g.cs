@@ -15,6 +15,7 @@ public static class UnitIds
 	public const string Aguja = "unit/aguja";
 	public const string Mastodonte = "unit/mastodonte";
 	public const string RaceCoin = "unit/race_coin";
+	public const string EmberMine = "unit/ember_mine";
 	public const string ClockTower = "building/clock_tower";
 	public const string TimberFramedHouse = "building/timber_framed_house";
 	public const string Kevin = "unit/kevin";
@@ -49,7 +50,6 @@ public static class PropIds
 
 public static class AbilityIds
 {
-	public const string Fireball = "ability/fireball";
 	public const string Holylight = "ability/holylight";
 	public const string Lightning = "ability/lightning";
 	public const string TurboBoost = "ability/turbo_boost";

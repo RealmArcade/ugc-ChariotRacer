@@ -14,7 +14,7 @@ public partial class MapScript
             "An 8-player race from Lantern Plaza to the Moonrift summit.\n\n"
             + "A match opens in the garage, where every human driver picks a car and one workshop part. The host chooses the number of laps and starts the "
             + "race. The first driver to cross the finish-line wins\n\n"
-            + "[b]Controls[/b] — A/D steer, A+D brake, Q boost, E crystal power, F choose rival, R repair.");
+            + "[b]Controls[/b] — A/D steer, A+D brake, Q boost, E crystal power, R repair.");
 
         api.AddInstructionsSection("Garage",
             "The garage allows players to pick their car and choose an upgrade. Each car and upgrade adjusts the car stats (max speed, acceleration, recovery, grip, etc)");
@@ -44,7 +44,7 @@ public partial class MapScript
             + "speed. Damage weakens the engine; at zero integrity you still drive, but only at 12% of normal top "
             + "speed.\n\n"
             + "[b]Coins and repair[/b] — coins sit on the inside of bends and on the dirt shoulders, and respawn after "
-            + "7 seconds. [b]R — Repair Chassis[/b] spends 3 coins to restore 10 integrity, up to 100.\n\n"
+            + "7 seconds. Each coin held adds 2% to top speed. [b]R — Repair Chassis[/b] spends 3 coins to restore 10 integrity, up to 100.\n\n"
             + "[b]Checkpoints[/b] — every waypoint you pass becomes your checkpoint, so a fall only sends you back to "
             + "the last one.");
 
@@ -53,7 +53,7 @@ public partial class MapScript
             + "a random power, then press [b]E[/b] to use it. A stored power must be used before you can take another, "
             + "and crystals respawn after 7 seconds.\n\n"
             + "Powers are weighted by position: drivers near the back have better odds of the strong ones, while the "
-            + "leader more often draws grip or a shield. Rival powers slow, jam or freeze you; they do not damage the "
+            + "leader more often draws grip or a shield. Rival powers slow you or block your boost without damaging the "
             + "chassis.\n\n"
             + "• [b]Rally tyres[/b] — extra grip for 4 seconds.\n"
             + "• [b]Ember shield[/b] — 6 seconds of immunity to rival powers, and it clears any slow or jam.\n"
@@ -63,9 +63,8 @@ public partial class MapScript
             + "• [b]Blackout[/b] — blocks every rival's boost for 2.5 seconds.\n"
             + "• [b]Ember mines[/b] — four drops; each E leaves a mine behind you that lasts 14 seconds and slows the "
             + "first rival to touch it for 5 seconds.\n"
-            + "• [b]Winterlock[/b] — freezes every unshielded rival for 5 seconds, then cannot be used again for "
-            + "8 seconds.\n\n"
-            + "[b]F — Choose rival[/b] cycles through the other drivers for Frost bolt and Disruptor dart; [b]E[/b] fires "
-            + "at the chosen rival.");
+            + "• [b]Winterlock[/b] — halves one rival’s speed for 5 seconds. Cooldown: 8 seconds.\n\n"
+            + "[b]E[/b] automatically targets the racer directly ahead or, if you lead, second place. "
+            + "Use your shield during the 1.5-second warning to block an attack.");
     }
 }
