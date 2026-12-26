@@ -29,23 +29,19 @@
   <ItemGroup>
     <TrimmerRootAssembly Include="$(AssemblyName)" />
   </ItemGroup>
-  <ItemGroup>
-    <Compile Remove="**/*.template.cs" />
-    <None Include="**/*.template.cs" />
-  </ItemGroup>
   <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
     <DebugSymbols>true</DebugSymbols>
     <DebugType>embedded</DebugType>
     <Optimize>false</Optimize>
     <StripSymbols>false</StripSymbols>
     <IlcGenerateCompleteTypeMetadata>true</IlcGenerateCompleteTypeMetadata>
-      <IlcDwarfVersion>5</IlcDwarfVersion>
+    <IlcDwarfVersion>5</IlcDwarfVersion>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
-    <DebugSymbols>false</DebugSymbols>
-    <DebugType>none</DebugType>
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>embedded</DebugType>
     <Optimize>true</Optimize>
-    <StripSymbols>true</StripSymbols>
+    <StripSymbols>false</StripSymbols>
   </PropertyGroup>
   <ItemGroup>
     <DirectPInvoke Include="env" />

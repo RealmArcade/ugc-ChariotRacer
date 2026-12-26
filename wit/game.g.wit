@@ -7,7 +7,6 @@ interface game-api {
     add-item-to-unit: func(unit-id: s32, item-id: string) -> bool;
     add-item-to-unit-with-charges: func(unit-id: s32, item-id: string, charges: s32) -> bool;
     add-leaderboard-board-row: func(board-id: string, group-player-index: s32, group-title: string, label: string, value: string);
-    add-leaderboard-row: func(label: string, value: string, color-r: f32, color-g: f32, color-b: f32, color-has-color: bool);
     add-player-tech-level: func(player-index: s32, tech-id: string, delta: s32);
     add-stat-modifier: func(unit-id: s32, stat-name: string, is-percentage: bool, value: f32, source-id: string);
     add-steam-stat-int: func(player-index: s32, stat-id: string, delta: s32);
@@ -18,12 +17,13 @@ interface game-api {
     advance-unit-construction: func(unit-id: s32, seconds: f32);
     are-players-allied: func(player-index: s32, other-player-index: s32) -> bool;
     attach-persistent-aura: func(unit-id: s32, aura-vfx-id: string, scale: f32);
+    bind-player-key-to-ability: func(player-index: s32, unit-id: s32, key: string, press-ability-id: string, release-ability-id: string);
     broadcast-message: func(message: string);
     cancel-timer: func(timer-handle: s32);
     cast-ability: func(unit-id: s32, ability-id: string, target-position-x: f32, target-position-y: f32, target-position-z: f32);
     clear-custom-bot-decisions: func(player-index: s32);
-    clear-leaderboard: func();
     clear-leaderboard-board: func(board-id: string);
+    clear-player-key-bindings: func(player-index: s32);
     clear-player-selection: func(player-index: s32);
     clear-summary-table: func();
     collect-loot-item: func(loot-item-id: s32, unit-id: s32) -> bool;
@@ -68,6 +68,7 @@ interface game-api {
     get-loot-item-position-z: func(item-id: s32) -> f32;
     get-loot-item-type-id: func(item-id: s32) -> string;
     get-loot-items-in-radius: func(center-x: f32, center-y: f32, center-z: f32, radius: f32) -> list<s32>;
+    get-map-key: func(source-map-name: string) -> string;
     get-modifiers-count: func(unit-id: s32) -> s32;
     get-modifiers-get: func(unit-id: s32, index: s32) -> string;
     get-player-bot-genre: func(player-index: s32) -> string;
@@ -99,6 +100,7 @@ interface game-api {
     get-spawn-anchor-x: func(player-slot: s32) -> f32;
     get-spawn-anchor-y: func(player-slot: s32) -> f32;
     get-spawn-anchor-z: func(player-slot: s32) -> f32;
+    get-spell-target-inventory-slot: func(caster-id: s32) -> s32;
     get-steam-cloud-file-count: func(player-index: s32) -> s32;
     get-steam-cloud-file-name: func(player-index: s32, index: s32) -> string;
     get-string-text: func(string-id: s32) -> string;
@@ -117,6 +119,7 @@ interface game-api {
     get-unit-template-id: func(unit-id: s32) -> string;
     get-unit-type-abilities-count: func(unit-type-id: string) -> s32;
     get-unit-type-abilities-get: func(unit-type-id: string, index: s32) -> string;
+    get-unit-type-stat: func(unit-type-id: string, stat-name: string) -> f32;
     get-unit-worker-assignment: func(unit-id: s32) -> string;
     get-units-in-radius: func(center-x: f32, center-y: f32, center-z: f32, radius: f32) -> list<s32>;
     get-units-owned-by-player: func(player-index: s32) -> list<s32>;
@@ -181,11 +184,11 @@ interface game-api {
     send-message-to-player: func(player-index: s32, message: string);
     set-ability-auto-cast: func(unit-id: s32, ability-id: string, active: bool);
     set-ability-cooldown: func(unit-id: s32, ability-id: string, cooldown: f32);
+    set-ability-costs: func(unit-id: s32, ability-id: string, resource-kinds: list<s32>, resource-costs: list<f32>);
     set-ability-grid-position: func(ability-id: string, x: s32, y: s32);
     set-ability-hotkey: func(ability-id: string, hotkey: string);
     set-ability-icon: func(ability-id: string, icon-path: string);
     set-ability-instant: func(ability-id: string, is-instant: bool);
-    set-ability-mana-cost: func(unit-id: s32, ability-id: string, mana-cost: f32);
     set-ability-state: func(unit-id: s32, ability-id: string, disabled: bool, hidden: bool);
     set-ability-tooltip: func(ability-id: string, tooltip: string);
     set-ability-tooltip-text: func(ability-id: string, key: string, value: string);
@@ -198,8 +201,6 @@ interface game-api {
     set-item-tooltip-value: func(item-id: string, key: string, value: f32);
     set-leaderboard-board: func(board-id: string, title: string, visible: bool);
     set-leaderboard-board-group: func(board-id: string, group-player-index: s32, group-title: string);
-    set-leaderboard-value: func(label: string, value: string);
-    set-leaderboard-visible: func(title: string, visible: bool);
     set-player-active: func(player-index: s32, active: bool);
     set-player-bot-genre: func(player-index: s32, genre-name: string, config-json: string);
     set-player-bot-profile: func(player-index: s32, profile-json: string);
@@ -234,6 +235,7 @@ interface game-api {
     set-unit-armor: func(unit-id: s32, value: f32);
     set-unit-attack-speed: func(unit-id: s32, value: f32);
     set-unit-bar-visibility: func(health-bar: bool, mana-bar: bool, level-badge: bool);
+    set-unit-collision-circle: func(unit-id: s32, value: f32);
     set-unit-color: func(unit-id: s32, color-x: f32, color-y: f32, color-z: f32);
     set-unit-commands-frozen: func(unit-id: s32, value: bool);
     set-unit-construction-ceiling: func(unit-id: s32, finished-fraction: f32);
@@ -247,6 +249,7 @@ interface game-api {
     set-unit-hand-attachment: func(unit-id: s32, hand: string, attachment-id: string);
     set-unit-health: func(unit-id: s32, value: f32);
     set-unit-hide-health-and-mana-bars: func(unit-id: s32, value: bool);
+    set-unit-inventory-slots: func(unit-id: s32, slots: s32);
     set-unit-invulnerable: func(unit-id: s32, value: bool);
     set-unit-item-charges: func(unit-id: s32, item-id: string, charges: s32);
     set-unit-level: func(unit-id: s32, level: s32);
@@ -263,8 +266,10 @@ interface game-api {
     set-unit-repairable: func(unit-id: s32, repairable: bool);
     set-unit-route-state: func(unit-id: s32, state: s32);
     set-unit-scale: func(unit-id: s32, value: f32);
+    set-unit-selection-circle: func(unit-id: s32, value: f32);
     set-unit-speed: func(unit-id: s32, value: f32);
     set-unit-spell-immune: func(unit-id: s32, immune: bool);
+    set-unit-standard-commands-hidden: func(unit-id: s32, value: bool);
     set-unit-tooltip-text: func(unit-id: s32, key: string, value: string);
     set-unit-tooltip-value: func(unit-id: s32, key: string, value: f32);
     set-unit-type-receives-consumables: func(unit-type-id: string, receives: bool);
@@ -285,6 +290,8 @@ interface game-api {
     spawn-expanding-ground-ring: func(position-x: f32, position-y: f32, position-z: f32, max-radius: f32, speed: f32, duration: f32, color-r: f32, color-g: f32, color-b: f32, color-has-color: bool);
     spawn-loot-item: func(item-type-id: string, position-x: f32, position-y: f32, charges: s32, lifetime: f32) -> s32;
     spawn-projectile: func(projectile-type-id: string, start-x: f32, start-y: f32, start-z: f32, target-x: f32, target-y: f32, target-z: f32, speed: f32);
+    spawn-projectile-from-unit: func(projectile-type-id: string, shooter-id: s32, target-x: f32, target-y: f32, target-z: f32, speed: f32);
+    spawn-projectile-from-unit-to-unit: func(projectile-type-id: string, shooter-id: s32, target-id: s32, speed: f32);
     spawn-resource-node: func(resource-type: string, position-x: f32, position-y: f32, position-z: f32, amount: f32);
     spawn-target-indicator: func(position-x: f32, position-y: f32, position-z: f32, color-x: f32, color-y: f32, color-z: f32);
     spawn-unit-for-player: func(unit-type-id: string, position-x: f32, position-y: f32, player-index: s32, execute-spawn-shader: bool, bypass-population: bool) -> s32;
